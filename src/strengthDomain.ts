@@ -22,6 +22,8 @@ export type StrengthSet = {
   variationLabel?: string | null;
   sessionCreatedAt?: string | null;
   setNumber?: number | null;
+  /** For unilateral logs, each observed side is one recorded performance. */
+  side?: 'left' | 'right' | null;
   /** Optional future/import metadata; absent legacy values are not assumed warm-ups. */
   setKind?: string | null;
 };

@@ -71,6 +71,14 @@ describe('Derived PBs and progression', () => {
     expect(weightConventionLabel('per_hand')).toBe('Per hand');
     expect(weightConventionLabel(null)).toContain('unspecified');
   });
+  it('retains unilateral side and does not combine left and right weights', () => {
+    const left = log('left', {weightKg: 20, reps: 5, weightConvention: 'per_side', side: 'left'});
+    const right = log('right', {weightKg: 22, reps: 5, weightConvention: 'per_side', side: 'right'});
+    const result = buildStrengthAnalytics([left,right]);
+    expect(result.exercises).toHaveLength(1);
+    expect(result.exercises[0].heaviest).toMatchObject({value:22,set:{side:'right'}});
+    expect(result.exercises[0].e1rm?.value).toBeCloseTo(25.6667,3);
+  });
   it('groups multiple improvements per actual set, ignores duplicate-value ties, and sorts by performed date rather than insertion order', () => {
     const first = log('first', {date: '2026-01-01', sessionId: 's-z', weightKg: 60});
     const tied = log('tie', {date: '2026-02-01', sessionId: 's-a', weightKg: 60});
