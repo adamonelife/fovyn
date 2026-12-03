@@ -6,7 +6,7 @@ export function normalizeUsda(food) {
   const nutrient = (id,unit) => clean(food.foodNutrients?.find(n=>n.nutrientId===id&&n.unitName?.toLowerCase()===unit)?.value);
   return {name:food.description,brand:food.brandOwner||food.brandName||undefined,source:'usda',externalId:String(food.fdcId),basisUnit:'g',basisAmount:100,
     ...(food.servingSizeUnit?.toLowerCase()==='g'&&clean(food.servingSize)>0?{servingAmount:food.servingSize,servingLabel:food.householdServingFullText||food.servingSize+' g'}:{}),
-    macros:{calories:nutrient(1008,'kcal'),protein_g:nutrient(1003,'g'),carbs_g:nutrient(1005,'g'),fat_g:nutrient(1004,'g'),fibre_g:nutrient(1079,'g')}};
+    macros:{calories:nutrient(1008,'kcal')??nutrient(2048,'kcal')??nutrient(2047,'kcal'),protein_g:nutrient(1003,'g'),carbs_g:nutrient(1005,'g'),fat_g:nutrient(1004,'g'),fibre_g:nutrient(1079,'g')}};
 }
 export function normalizeOff(food) {
   const normalized=normaliseOffProduct(food,String(food?.code??''));
@@ -15,6 +15,7 @@ export function normalizeOff(food) {
 const cache=new Map(),pending=new Map();
 const oneMinute=60000;
 let lastOff=0;
+let usdaRequests=[];
 async function getJson(url,headers={}) {
   const r=await fetch(url,{headers,signal:AbortSignal.timeout(9000)});
   if(!r.ok)throw new Error('Provider unavailable');
@@ -25,7 +26,13 @@ async function lookup(q){
   // Demo key is optional for low-volume initial use. Configure a free FDC key for normal usage.
   const key=process.env.USDA_FDC_API_KEY||'DEMO_KEY';
   const [usda,off]=await Promise.allSettled([
-    getJson('https://api.nal.usda.gov/fdc/v1/foods/search?'+new URLSearchParams({api_key:key,query:q,pageSize:'20'})),
+    (async()=>{
+      const now=Date.now(),windowMs=oneMinute*60;
+      usdaRequests=usdaRequests.filter(t=>now-t<windowMs*24);
+      if((key==='DEMO_KEY'&&usdaRequests.length>=45)||usdaRequests.filter(t=>now-t<windowMs).length>=(key==='DEMO_KEY'?25:180)||usdaRequests.filter(t=>now-t<oneMinute).length>=8)throw new Error('USDA catalogue temporarily throttled.');
+      usdaRequests.push(now);
+      return getJson('https://api.nal.usda.gov/fdc/v1/foods/search?'+new URLSearchParams({api_key:key,query:q,pageSize:'20'}));
+    })(),
     (async()=>{
       if(Date.now()-lastOff<6500)throw new Error('Packaged-food search temporarily throttled.');
       lastOff=Date.now();
