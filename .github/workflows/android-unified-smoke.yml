@@ -2,11 +2,11 @@ name: Fovyn Android runtime smoke (no uploads)
 
 on:
   push:
-    branches: [v221-emulator-qa, v221-integration]
+    branches: [v222-emulator-qa, v222-integration]
   workflow_dispatch:
     inputs:
       baseline:
-        description: Test the already-published V2.2.0 APK instead of this checkout
+        description: Test the already-published V2.2.1 APK instead of this checkout
         type: boolean
         default: false
 
@@ -16,9 +16,9 @@ permissions:
 jobs:
   runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 40
+    timeout-minutes: 55
     env:
-      BASELINE: ${{ github.ref_name == 'v221-emulator-qa' || inputs.baseline }}
+      BASELINE: ${{ github.ref_name == 'v222-emulator-qa' || inputs.baseline }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-java@v5
@@ -44,26 +44,27 @@ jobs:
           if [ -r /dev/kvm ] && [ -w /dev/kvm ]; then
             echo 'SOFTWARE_EMULATION=false' >> "$GITHUB_ENV"
           else
-            echo 'Hosted KVM unavailable; requesting supported software emulation.'
+            echo 'Hosted KVM unavailable; explicitly enabling emulator TCG software mode.'
             echo 'SOFTWARE_EMULATION=true' >> "$GITHUB_ENV"
+            echo 'ANDROID_I_WANT_MY_TCG=yes' >> "$GITHUB_ENV"
           fi
       - uses: gradle/actions/setup-gradle@v5
         if: env.BASELINE != 'true'
         with:
           gradle-version: 8.11.1
-      - name: Get published V2.2.0 APK for failure reproduction
+      - name: Get published V2.2.1 APK for failure reproduction
         if: env.BASELINE == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download fovyn-unified-candidate-v2.2.0 --repo adamonelife/fovyn --pattern 'fovyn-unified-candidate-v2.2.0-signed.apk' --dir "$RUNNER_TEMP/fovyn-baseline"
-          apk="$RUNNER_TEMP/fovyn-baseline/fovyn-unified-candidate-v2.2.0-signed.apk"
-          printf '%s  %s\n' a03eddcd4eb150b19f6bddd3b5efd3fbf80e54a51065fc6b31ac9e71e02398eb "$apk" | sha256sum -c
+          gh release download fovyn-unified-candidate-v2.2.1 --repo adamonelife/fovyn --pattern 'fovyn-unified-candidate-v2.2.1-signed.apk' --dir "$RUNNER_TEMP/fovyn-baseline"
+          apk="$RUNNER_TEMP/fovyn-baseline/fovyn-unified-candidate-v2.2.1-signed.apk"
+          printf '%s  %s\n' 52067b82d7f27e762324d9181f413a8f75c56a701219565b02f1a10c7b4dd7e8 "$apk" | sha256sum -c
           echo "SMOKE_APK=$apk" >> "$GITHUB_ENV"
       - name: Build disposable unsigned-account debug candidate
         if: env.BASELINE != 'true'
         run: |
-          gradle -p android-companion assembleDebug -PfovynUnified=true -PfovynVersionName=2.2.1 -PfovynVersionCode=200004 --stacktrace
+          gradle -p android-companion assembleDebug -PfovynUnified=true -PfovynVersionName=2.2.2 -PfovynVersionCode=200005 --stacktrace
           echo "SMOKE_APK=$GITHUB_WORKSPACE/android-companion/app/build/outputs/apk/debug/app-debug.apk" >> "$GITHUB_ENV"
       - name: Actual Android launch and read-only Health Connect diagnostics
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
@@ -75,7 +76,7 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           disable-animations: true
           disable-linux-hw-accel: ${{ env.SOFTWARE_EMULATION }}
-          emulator-boot-timeout: 900
+          emulator-boot-timeout: 1800
           script: python3 scripts/android-unified-smoke.py "$SMOKE_APK" "$BASELINE" "$RUNNER_TEMP/fovyn-runtime"
       - name: Store signed-out runtime diagnostics
         if: always()
