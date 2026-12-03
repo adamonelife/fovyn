@@ -2,13 +2,13 @@ name: Fovyn unified Android candidate
 
 on:
   push:
-    branches: [v22-integration]
+    branches: [v22-integration, v221-integration]
   workflow_dispatch:
     inputs:
       version_name:
         description: Unified candidate version (x.y.z)
         required: true
-        default: '2.2.0'
+        default: '2.2.1'
         type: string
       allow_debug:
         description: Permit a disposable test-signed artifact if permanent signing is unavailable (never published)
@@ -32,7 +32,7 @@ jobs:
   candidate:
     runs-on: ubuntu-latest
     env:
-      CANDIDATE_VERSION: ${{ inputs.version_name || '2.2.0' }}
+      CANDIDATE_VERSION: ${{ inputs.version_name || '2.2.1' }}
       ALLOW_DEBUG: ${{ github.event_name == 'workflow_dispatch' && inputs.allow_debug }}
     outputs:
       signing_mode: ${{ steps.signing.outputs.mode }}

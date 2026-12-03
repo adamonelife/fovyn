@@ -21,8 +21,8 @@ Release gates: merge isolated work into Development; run tests/build; review add
 | --- | --- | --- |
 | V2.0 | Reference food, book and exercise catalogues; unified nutrition diary; extended nutrition migration | Deployed |
 | V2.1 | Personal Bests, e1RM and variation-specific strength progression | Deployed |
-| V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | Web released; signed Android candidate published; Samsung device acceptance remains open |
-| V2.3 | Single-source-of-truth integration | Agreed next development milestone; not started |
+| V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | Web released; signed Android candidate published; first Samsung test failed startup/read-only health checks; corrective V2.2.1 in progress |
+| V2.3 | Single-source-of-truth integration | Paused until Android launch and read-only health workflow are usable; not started |
 | V2.4 | UI/UX, navigation and performance overhaul | Agreed following milestone; not started |
 
 ### V2.2 — release evidence and remaining device gate
