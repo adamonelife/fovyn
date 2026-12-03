@@ -54,7 +54,9 @@ class MainActivity:ComponentActivity(){
             // The policy is the hard upload guard. Cancellation is best effort
             // so a scheduler/provider problem cannot prevent the screen opening.
             runCatching{SyncScheduler.cancel(this)}.onFailure{Log.w("FovynHealthCheck","Could not cancel old unified work: ${it.javaClass.simpleName}")}
-            setContent{UnifiedHealthScreen(::finish)}
+            // The web's "Check data on this device" link opens the read-only
+            // screen and starts one foreground check. It cannot call sync.
+            setContent{UnifiedHealthScreen(close=::finish,checkOnOpen=intent?.data?.host=="sync")}
         }else{
             SyncScheduler.schedule(this)
             setContent{MaterialTheme{Surface(Modifier.fillMaxSize()){App(intent?.data?.host,::finish)}}}

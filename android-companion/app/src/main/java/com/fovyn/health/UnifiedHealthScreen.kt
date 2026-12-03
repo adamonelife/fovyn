@@ -62,7 +62,7 @@ private val SoftGreen=Color(0xFFE3EBD8)
 private val Warning=Color(0xFF794D27)
 private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,background=Stone,onBackground=Green,surface=Color.White,onSurface=Green,outline=Line,error=Warning,onError=Color.White)
 
-@Composable internal fun UnifiedHealthScreen(close:()->Unit){
+@Composable internal fun UnifiedHealthScreen(close:()->Unit,checkOnOpen:Boolean=false){
     val context=androidx.compose.ui.platform.LocalContext.current
     val store=remember{TokenStore(context)}
     val lifecycleOwner=LocalLifecycleOwner.current
@@ -77,6 +77,8 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
     var result by remember{mutableStateOf<HealthCheckResult?>(null)}
     var results by remember{mutableStateOf<Map<HealthCategory,HealthCategoryResult>>(emptyMap())}
     var lastSync by remember{mutableStateOf(store.lastSync())}
+    var resumed by remember{mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
+    var initialCheckConsumed by remember{mutableStateOf(false)}
 
     val permissionLauncher=rememberLauncherForActivityResult(PermissionController.createRequestPermissionResultContract()){
         // The contract can return only permissions involved in that screen,
@@ -85,7 +87,11 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
         Log.i("FovynHealthCheck","Permission screen closed; refreshing grants")
     }
     DisposableEffect(lifecycleOwner){
-        val observer=LifecycleEventObserver{_,event->if(event==Lifecycle.Event.ON_RESUME){refresh++;lastSync=store.lastSync()}}
+        val observer=LifecycleEventObserver{_,event->when(event){
+            Lifecycle.Event.ON_RESUME->{resumed=true;refresh++;lastSync=store.lastSync()}
+            Lifecycle.Event.ON_PAUSE->resumed=false
+            else->Unit
+        }}
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose{lifecycleOwner.lifecycle.removeObserver(observer)}
     }
@@ -99,7 +105,7 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
             reader=current
             val actual=withTimeoutOrNull(7_000){current.granted()}?:throw IllegalStateException("Permission query timed out")
             if(actual!=granted&&!busy){results=emptyMap();result=null}
-            granted=actual;permissionKnown=true
+            granted=actual;permissionKnown=true;error=null
             Log.i("FovynHealthCheck","Health Connect ready; category permissions=${actual.intersect(HealthReader.requiredPermissions).size}/${HealthReader.requiredPermissions.size}")
         }catch(e:CancellationException){throw e}
         catch(e:Exception){
@@ -132,13 +138,19 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
                 Log.i("FovynHealthCheck","Read-only check started")
                 result=current.checkData(actual){row->
                     results=results+(row.category to row)
-                    if(row.state!=HealthCheckState.CHECKING)Log.i("FovynHealthCheck","${row.category.name}: ${row.state.name}")
+                    if(row.state!=HealthCheckState.CHECKING)Log.i("FovynHealthCheck","${row.category.name}: ${row.state.name}${row.diagnostic?.let{" ($it)"}?:""}")
                 }
             }catch(e:CancellationException){throw e}
             catch(e:Exception){
                 Log.w("FovynHealthCheck","Read-only check failed: ${e.javaClass.simpleName}")
                 error="Could not complete the Health Connect check. Retry after opening Samsung Health. No data was uploaded."
             }finally{busy=false}
+        }
+    }
+    LaunchedEffect(checkOnOpen,resumed,permissionKnown,reader){
+        if(checkOnOpen&&resumed&&permissionKnown&&reader!=null&&!initialCheckConsumed){
+            initialCheckConsumed=true
+            checkData()
         }
     }
 
@@ -203,6 +215,7 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
                                 Text(state?.title?:"Not checked",style=MaterialTheme.typography.labelMedium,color=when(state){HealthCheckState.ERROR,HealthCheckState.PERMISSIONS_REQUIRED->Warning;else->Muted})
                             }
                             if(row?.detail!=null)Text(row.detail,color=Warning,style=MaterialTheme.typography.bodySmall)
+                            else if(row?.state==HealthCheckState.AVAILABLE)Text("Records found in the last 14 days",color=Muted,style=MaterialTheme.typography.bodySmall)
                         }
                     }
                     OutlinedButton(onClick={requestPermissions()},enabled=!busy&&available&&reader!=null,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(14.dp)){Text("Review permissions")}

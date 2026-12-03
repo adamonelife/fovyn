@@ -16,6 +16,7 @@ import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
+import android.webkit.ConsoleMessage
 import android.webkit.PermissionRequest
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
@@ -102,14 +103,8 @@ class UnifiedActivity : ComponentActivity() {
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-        val toolbar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), dp(4), dp(12), dp(4)); setBackgroundColor(Color.parseColor("#F7F6F1")) }
-        val name = TextView(this).apply { text = "Fovyn"; textSize = 22f; typeface=Typeface.create("serif",Typeface.NORMAL); setTextColor(Color.parseColor("#173F34")) }
-        toolbar.addView(name, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        // Fovyn's quiet cream/forest-green visual language; retain a
-        // discoverable native route even when the website cannot initialize.
-        val healthLink=TextView(this).apply{ text="♥  Health";textSize=14f;setTextColor(Color.parseColor("#173F34"));typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);gravity=Gravity.CENTER;setPadding(dp(16),0,dp(16),0);background=rounded("#E5EBDD","#D5DFD0",22);contentDescription="Open Health Connect status";isClickable=true;isFocusable=true;setOnClickListener{openHealthPanel()} }
-        toolbar.addView(healthLink, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)))
-        root.addView(toolbar,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(54)))
+        // The authenticated web Account screen is the single Health Connect
+        // entry point. No separate utility button is shown over login/startup.
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         root.addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(3)))
         val container = FrameLayout(this)
@@ -127,7 +122,9 @@ class UnifiedActivity : ComponentActivity() {
         setContentView(root)
         ViewCompat.requestApplyInsets(root)
         configureWebView()
-        authBridge = runCatching { NativeAuthBridge.install(web, applicationContext) }.getOrNull()
+        val provider=WebViewCompat.getCurrentWebViewPackage(this)
+        Log.i("FovynStartup","Android API ${android.os.Build.VERSION.SDK_INT}; WebView ${provider?.packageName?:"unknown"} ${provider?.versionName?:"unknown"}; app ${BuildConfig.VERSION_NAME}")
+        authBridge = runCatching { NativeAuthBridge.install(web, applicationContext) }.onFailure{Log.w("FovynStartup","Native authentication bridge failed to install: ${it.javaClass.simpleName}")}.getOrNull()
         authReady = authBridge != null
         if (authReady) {
             installBarcodeBridge()
@@ -148,7 +145,7 @@ class UnifiedActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(false)
         web.settings.apply {
             javaScriptEnabled = true
-            userAgentString = "$userAgentString FovynUnified/2.2.1"
+            userAgentString = "$userAgentString FovynUnified/${BuildConfig.VERSION_NAME}"
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
@@ -166,7 +163,13 @@ class UnifiedActivity : ComponentActivity() {
                 if (!request.isForMainFrame) return !UnifiedOriginPolicy.isExternalHttps(url)
                 if (UnifiedOriginPolicy.isTrusted(url)) return false
                 val healthAction = UnifiedOriginPolicy.healthAction(url)
-                if (healthAction != null && UnifiedOriginPolicy.isTrusted(view.url)) openHealthPanel(healthAction)
+                if (healthAction != null && UnifiedOriginPolicy.isTrusted(view.url) && errorPanel.visibility!=View.VISIBLE) {
+                    // This check is only UI readiness, not authentication or a
+                    // trust boundary. Native health uploads remain hard off.
+                    view.evaluateJavascript("Boolean(document.querySelector('.app[data-fovyn-launch-state=ready]'))") {ready->
+                        if(ready=="true"&&UnifiedOriginPolicy.isTrusted(web.url)&&!isFinishing)openHealthPanel(healthAction)
+                    }
+                }
                 else if (request.hasGesture() && UnifiedOriginPolicy.isTrusted(view.url) && UnifiedOriginPolicy.isExternalHttps(url)) {
                     runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
                 }
@@ -174,7 +177,8 @@ class UnifiedActivity : ComponentActivity() {
             }
             override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                authBridge?.resetPage()
+                // NativeAuthBridge binds to the new document's unique reply
+                // proxy, not this callback, which can race its first message.
                 pendingCamera?.deny(); pendingCamera = null
                 pendingBarcode = null
                 pendingFile?.onReceiveValue(null); pendingFile = null
@@ -191,16 +195,20 @@ class UnifiedActivity : ComponentActivity() {
                 if(startupPending&&UnifiedOriginPolicy.isTrusted(url)){Log.i("FovynStartup","Trusted page loaded; waiting for auth/UI readiness");checkStartup(startupEpoch)}
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                Log.w("FovynStartup","WebView load error: ${error.errorCode}; main-frame=${request.isForMainFrame}; target=${diagnosticTarget(request.url)}")
                 if (request.isForMainFrame) showError("Fovyn could not load. Check your connection and retry.")
             }
             override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                Log.w("FovynStartup","WebView HTTP ${response.statusCode}; main-frame=${request.isForMainFrame}; target=${diagnosticTarget(request.url)}")
                 if (request.isForMainFrame) showError("Fovyn is temporarily unavailable (${response.statusCode}). Retry when connected.")
             }
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel()
+                Log.w("FovynStartup","Secure connection failure: ${error.primaryError}; target=${diagnosticTarget(Uri.parse(error.url))}")
                 if (error.url == view.url) showError("Fovyn could not establish a secure connection. Check your network and retry.")
             }
             override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{
+                Log.w("FovynStartup","WebView renderer stopped; crashed=${detail.didCrash()}")
                 runCatching{authBridge?.close()};authBridge=null;authReady=false;webUsable=false
                 (view.parent as? android.view.ViewGroup)?.removeView(view);view.destroy()
                 showError("Android WebView stopped. Retry Fovyn to open a new secure session.")
@@ -208,6 +216,16 @@ class UnifiedActivity : ComponentActivity() {
             }
         }
         web.webChromeClient = object : WebChromeClient() {
+            override fun onConsoleMessage(message:ConsoleMessage):Boolean {
+                // Never forward general browser messages: an auth SDK may log
+                // personal data or tokens. Only fixed first-party markers and
+                // error metadata with no source URLs or message payloads.
+                val diagnostic=authDiagnosticCode(message.message().orEmpty())
+                if(diagnostic!=null)Log.i("FovynAuthDiagnostic",diagnostic)
+                else if(message.messageLevel()==ConsoleMessage.MessageLevel.ERROR||message.messageLevel()==ConsoleMessage.MessageLevel.WARNING)
+                    Log.w("FovynStartup","WebView console ${message.messageLevel().name}; line=${message.lineNumber()}; target=${diagnosticTarget(message.sourceId()?.let(Uri::parse))}")
+                return true
+            }
             override fun onProgressChanged(view: WebView, value: Int) {
                 progress.progress = value
                 progress.visibility = if (value >= 100 || errorPanel.visibility == View.VISIBLE) View.GONE else View.VISIBLE
@@ -250,7 +268,7 @@ class UnifiedActivity : ComponentActivity() {
         if (action != null) intent.data = Uri.parse("fovyn-health://$action")
         startActivity(intent)
     }
-    private fun loadHome() { beginStartup();web.loadUrl(UnifiedOriginPolicy.ORIGIN + "/") }
+    private fun loadHome() { authBridge?.resetPage();beginStartup();web.loadUrl(UnifiedOriginPolicy.ORIGIN + "/") }
     private fun beginStartup(){
         startupHandler.removeCallbacksAndMessages(null);startupEpoch++;startupPending=true;lastLaunchState="not-ready"
         startupDeadline=SystemClock.elapsedRealtime()+25_000L
@@ -280,10 +298,15 @@ class UnifiedActivity : ComponentActivity() {
     private fun expireStartup(epoch:Long){
         if(!startupPending||epoch!=startupEpoch)return
         Log.w("FovynStartup","Startup timed out before usable interface; state=$lastLaunchState")
-        showError("Fovyn did not finish loading or restoring your session. Check your internet connection and retry. Your saved data has not changed.")
+        showError("Fovyn did not finish starting. This may be a secure session, network or Android WebView problem. Retry Fovyn. Your saved data has not changed.")
     }
     private fun finishStartup(){ startupPending=false;startupHandler.removeCallbacksAndMessages(null);progress.visibility=View.GONE }
     private fun showError(message: String) { finishStartup();errorText.text = message;errorPanel.visibility = View.VISIBLE }
+    private fun diagnosticTarget(uri:Uri?):String=when {
+        UnifiedOriginPolicy.isTrusted(uri?.toString())->"fovyn"
+        uri?.host==Uri.parse(BuildConfig.SUPABASE_URL).host->"auth-service"
+        else->"other"
+    }
     private fun rounded(fill:String,stroke:String,radius:Int)=GradientDrawable().apply{setColor(Color.parseColor(fill));setStroke(dp(1),Color.parseColor(stroke));cornerRadius=dp(radius).toFloat()}
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
     override fun onResume() { super.onResume(); if (::web.isInitialized&&webUsable) web.onResume();if(startupPending&&SystemClock.elapsedRealtime()>=startupDeadline)expireStartup(startupEpoch) }

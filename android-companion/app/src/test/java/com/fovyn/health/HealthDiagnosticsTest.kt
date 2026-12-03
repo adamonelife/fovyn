@@ -36,6 +36,7 @@ class HealthDiagnosticsTest {
         assertEquals(HealthCheckState.AVAILABLE,result.state)
         assertTrue(result.incomplete)
         assertEquals(HealthCheckState.ERROR,result.categories.first{it.category==HealthCategory.TOTAL_CALORIES}.state)
+        assertEquals("IllegalStateException",result.categories.first{it.category==HealthCategory.TOTAL_CALORIES}.diagnostic)
         assertEquals(HealthCheckState.AVAILABLE,result.categories.first{it.category==HealthCategory.SLEEP}.state)
     }
     @Test fun timeoutIsAnErrorNotZeroRecordsAndProgressTerminates()=runBlocking{
@@ -46,6 +47,7 @@ class HealthDiagnosticsTest {
         }
         assertEquals(HealthCheckState.ERROR,result.state)
         assertEquals(HealthCheckState.ERROR,result.categories.first{it.category==HealthCategory.STEPS}.state)
+        assertEquals("read_timeout",result.categories.first{it.category==HealthCategory.STEPS}.diagnostic)
         assertEquals(HealthCheckState.CHECKING,progress.first().state)
         assertEquals(HealthCheckState.EMPTY,progress.last().state)
     }

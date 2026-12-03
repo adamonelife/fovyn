@@ -32,19 +32,19 @@ class TokenStore(context:Context){
     /** Session identity is correlation only; the API independently validates the signed bearer token. */
     fun accountGeneration():String?=load()?.let{NativeSession.identity(it.accessToken)}
     fun unifiedSyncAllowed():Boolean=!BuildConfig.UNIFIED_APP||SyncActivation(appContext).canSync(this)
-    fun webGet(key:String):String?=readEncrypted(storageName(key))
-    fun webSet(key:String,value:String){
+    fun webGet(key:String):String?=authStorageOperation{readEncryptedStrict(nativeAuthStorageName(key))}
+    fun webSet(key:String,value:String)=authStorageOperation{
         check(BuildConfig.UNIFIED_APP)
         if(key==NativeSession.STORAGE_KEY){
-            NativeSession.parse(value)
+            try{NativeSession.parse(value)}catch(e:Exception){throw NativeAuthFailure("invalid_session",e)}
             val before=accountGeneration()
             writeEncrypted("web_session",value)
             if(before!=accountGeneration()){clearSyncStatus();stopUnifiedSync()}
-        }else writeEncrypted(storageName(key),value)
+        }else writeEncrypted(nativeAuthStorageName(key),value)
     }
-    fun webRemove(key:String){
+    fun webRemove(key:String)=authStorageOperation{
         check(BuildConfig.UNIFIED_APP)
-        if(key==NativeSession.STORAGE_KEY)clear() else check(prefs.edit().remove(storageName(key)).commit())
+        if(key==NativeSession.STORAGE_KEY)clear() else check(prefs.edit().remove(nativeAuthStorageName(key)).commit())
     }
     fun saveRefreshed(raw:JSONObject, expected:String?):AuthTokens{
         val normalized=NativeSession.normalize(raw)
@@ -53,7 +53,7 @@ class TokenStore(context:Context){
         if(BuildConfig.UNIFIED_APP)webSet(NativeSession.STORAGE_KEY,normalized.toString())else save(next.tokens)
         return next.tokens
     }
-    fun clear(){check(prefs.edit().remove("tokens").remove("web_session").remove("web_pkce").remove("last_sync").remove("last_outcome").remove("last_error").commit());stopUnifiedSync()}
+    fun clear(){check(prefs.edit().remove("tokens").remove("web_session").remove("web_pkce").remove("web_user").remove("last_sync").remove("last_outcome").remove("last_error").commit());stopUnifiedSync()}
     private fun stopUnifiedSync(){if(BuildConfig.UNIFIED_APP){SyncActivation(appContext).disable();runCatching{SyncScheduler.cancel(appContext)}}}
     private fun clearSyncStatus(){check(prefs.edit().remove("last_sync").remove("last_outcome").remove("last_error").commit())}
     fun setLastSync(value:String)=prefs.edit().putString("last_sync",value).apply()
@@ -62,18 +62,26 @@ class TokenStore(context:Context){
     fun lastOutcome():String?=prefs.getString("last_outcome",null)
     fun setLastError(value:String?)=prefs.edit().apply{if(value==null)remove("last_error")else putString("last_error",value)}.apply()
     fun lastError():String?=prefs.getString("last_error",null)
-    private fun storageName(key:String)=when(key){NativeSession.STORAGE_KEY->"web_session";"${NativeSession.STORAGE_KEY}-code-verifier"->"web_pkce";else->throw IllegalArgumentException("Unsupported authentication storage key")}
     @Synchronized private fun writeEncrypted(name:String,value:String){
         val cipher=Cipher.getInstance("AES/GCM/NoPadding");cipher.init(Cipher.ENCRYPT_MODE,key())
         val packed=cipher.iv+cipher.doFinal(value.toByteArray(Charsets.UTF_8))
         check(prefs.edit().putString(name,Base64.encodeToString(packed,Base64.NO_WRAP)).commit())
     }
-    @Synchronized private fun readEncrypted(name:String):String?=runCatching{
-        val value=prefs.getString(name,null)?:throw IllegalStateException()
+    @Synchronized private fun readEncryptedStrict(name:String):String?{
+        // A fresh installation is distinct from a damaged/locked keystore.
+        // Do not generate a key or contact AndroidKeyStore if no value exists.
+        val value=prefs.getString(name,null)?:return null
         val packed=Base64.decode(value,Base64.NO_WRAP);val cipher=Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE,key(),GCMParameterSpec(128,packed.copyOfRange(0,12)))
-        String(cipher.doFinal(packed.copyOfRange(12,packed.size)),Charsets.UTF_8)
-    }.getOrNull()
-    private fun key():SecretKey=synchronized(NativeAuthCoordinator){val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}; (ks.getEntry(alias,null) as? KeyStore.SecretKeyEntry)?.secretKey?:KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").apply{init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())}.generateKey()}
+        require(packed.size>=12+16)
+        cipher.init(Cipher.DECRYPT_MODE,key(create=false),GCMParameterSpec(128,packed.copyOfRange(0,12)))
+        return String(cipher.doFinal(packed.copyOfRange(12,packed.size)),Charsets.UTF_8)
+    }
+    private fun readEncrypted(name:String):String?=runCatching{readEncryptedStrict(name)}.getOrNull()
+    private fun key(create:Boolean=true):SecretKey=synchronized(NativeAuthCoordinator){
+        val ks=KeyStore.getInstance("AndroidKeyStore").apply{load(null)}
+        (ks.getEntry(alias,null) as? KeyStore.SecretKeyEntry)?.secretKey
+            ?:if(create)KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES,"AndroidKeyStore").apply{init(KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT).setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())}.generateKey()
+            else throw IllegalStateException("Encrypted session key unavailable")
+    }
 }
 

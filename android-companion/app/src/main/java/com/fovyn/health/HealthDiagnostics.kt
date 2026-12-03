@@ -12,7 +12,7 @@ enum class HealthCheckState(val title:String){
     PERMISSIONS_REQUIRED("Permissions required"), PERMISSIONS_GRANTED("Permissions granted"),
     CHECKING("Checking data"), AVAILABLE("Data available"), EMPTY("No records available"), ERROR("Health Connect error")
 }
-data class HealthCategoryResult(val category:HealthCategory,val state:HealthCheckState,val detail:String?=null)
+data class HealthCategoryResult(val category:HealthCategory,val state:HealthCheckState,val detail:String?=null,val diagnostic:String?=null)
 data class HealthCheckResult(val categories:List<HealthCategoryResult>){
     val state:HealthCheckState get()=when {
         categories.any{it.state==HealthCheckState.AVAILABLE}->HealthCheckState.AVAILABLE
@@ -38,11 +38,11 @@ suspend fun probeHealthCategories(
             when(present){
                 true->HealthCategoryResult(category,HealthCheckState.AVAILABLE)
                 false->HealthCategoryResult(category,HealthCheckState.EMPTY)
-                null->HealthCategoryResult(category,HealthCheckState.ERROR,"Read timed out. Retry after opening Samsung Health.")
+                null->HealthCategoryResult(category,HealthCheckState.ERROR,"Read timed out. Retry after opening Samsung Health.","read_timeout")
             }
         }catch(e:CancellationException){throw e}
-        catch(e:SecurityException){HealthCategoryResult(category,HealthCheckState.PERMISSIONS_REQUIRED,"Permission changed. Grant access again.")}
-        catch(e:Exception){HealthCategoryResult(category,HealthCheckState.ERROR,"Could not read this category. Retry or open Health Connect.")}
+        catch(e:SecurityException){HealthCategoryResult(category,HealthCheckState.PERMISSIONS_REQUIRED,"Permission changed or Android could not grant foreground access. Reopen this screen and review permissions.","SecurityException")}
+        catch(e:Exception){HealthCategoryResult(category,HealthCheckState.ERROR,"Could not read this category. Retry or open Health Connect.",e.javaClass.simpleName)}
         result.also(progress)
     })
 }
