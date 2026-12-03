@@ -46,7 +46,18 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
 
 class MainActivity:ComponentActivity(){
-    override fun onCreate(savedInstanceState:Bundle?){super.onCreate(savedInstanceState);SyncScheduler.schedule(this);setContent{MaterialTheme{Surface(Modifier.fillMaxSize()){App(intent?.data?.host,::finish)}}}}
+    override fun onCreate(savedInstanceState:Bundle?){
+        super.onCreate(savedInstanceState)
+        if(BuildConfig.UNIFIED_APP){
+            // This candidate cannot become an uploader, including after an
+            // in-place update of a previously activated unified installation.
+            SyncScheduler.cancel(this)
+            setContent{UnifiedHealthScreen(::finish)}
+        }else{
+            SyncScheduler.schedule(this)
+            setContent{MaterialTheme{Surface(Modifier.fillMaxSize()){App(intent?.data?.host,::finish)}}}
+        }
+    }
 }
 
 @Composable private fun App(deepLinkAction:String?,close:()->Unit){
