@@ -73,7 +73,7 @@ class UnifiedActivity : ComponentActivity() {
             val contents = result.contents
             val format = result.formatName
             val valid = contents != null && contents.matches(Regex("[0-9]{8,13}")) && format in setOf("EAN_13", "EAN_8", "UPC_A", "UPC_E")
-            sendBarcodeReply(proxy, if (valid) JSONObject().put("status", "found").put("rawValue", contents).put("format", format.lowercase()) else JSONObject().put("status", "cancelled"))
+            sendBarcodeReply(proxy, if (valid) JSONObject().put("status", "found").put("rawValue", contents).put("format", format?.lowercase()) else JSONObject().put("status", "cancelled"))
         }
     }
 
