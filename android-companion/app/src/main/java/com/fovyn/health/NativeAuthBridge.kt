@@ -14,11 +14,20 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.UUID
 
 internal fun requestLease(request:JSONObject):String? = if(request.isNull("lease"))null else request.optString("lease","").takeIf(String::isNotBlank)
+
+/** The wire token is decoded from JSON each time. Mutex owners are compared
+ * by object identity, so use the original in-process owner after validating
+ * the wire token by value. Never unlock using a deserialized token. */
+internal fun requireNativeAuthLease(mutex:Mutex,activeOwner:String?,wireToken:String):String{
+    if(activeOwner==null||activeOwner!=wireToken||!mutex.holdsLock(activeOwner))throw NativeAuthFailure("lease_unavailable")
+    return activeOwner
+}
 
 internal val nativeAuthOperations=setOf("acquire","release","cancel","get","set","remove")
 internal fun authFailureCode(error:Throwable):String=when(error){
@@ -121,14 +130,14 @@ class NativeAuthBridge private constructor(private val webView:WebView,private v
         }
     }
     private fun release(lease:String){
-        if(activeLease!=lease||!NativeAuthCoordinator.mutex.holdsLock(lease))throw NativeAuthFailure("lease_unavailable")
-        activeLease=null;activeLeaseRequest=null;NativeAuthCoordinator.mutex.unlock(lease)
+        val owner=requireNativeAuthLease(NativeAuthCoordinator.mutex,activeLease,lease)
+        activeLease=null;activeLeaseRequest=null;NativeAuthCoordinator.mutex.unlock(owner)
     }
     private suspend fun access(request:JSONObject,epoch:Long,action:()->Any):Any{
         val lease=requestLease(request)
         if(epoch!=pageEpoch||closed)throw CancellationException()
         if(lease!=null){
-            if(activeLease!=lease||!NativeAuthCoordinator.mutex.holdsLock(lease))throw NativeAuthFailure("lease_unavailable")
+            requireNativeAuthLease(NativeAuthCoordinator.mutex,activeLease,lease)
             return action()
         }
         // Sign-in can write its new session outside GoTrue's refresh lock. Serialize it too.

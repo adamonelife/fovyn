@@ -5,6 +5,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
+import org.junit.Assert.assertNotSame
+import kotlinx.coroutines.sync.Mutex
 import org.junit.Test
 
 class NativeAuthProtocolTest {
@@ -15,6 +18,27 @@ class NativeAuthProtocolTest {
     }
     @Test fun explicitLeaseTokenRemainsBound(){
         assertEquals("actual-token",requestLease(JSONObject("{\"lease\":\"actual-token\"}")))
+    }
+    @Test fun roundTrippedLeaseUsesOriginalMutexOwner(){
+        val mutex=Mutex();val owner=java.util.UUID.randomUUID().toString()
+        assertTrue(mutex.tryLock(owner))
+        val wire=requestLease(JSONObject(JSONObject().put("lease",owner).toString()))!!
+        assertEquals(owner,wire);assertNotSame(owner,wire)
+        // Reproduce the previous Samsung failure using the actual Mutex.
+        assertFalse(mutex.holdsLock(wire))
+        val validated=requireNativeAuthLease(mutex,owner,wire)
+        assertSame(owner,validated)
+        mutex.unlock(validated)
+        assertFalse(mutex.isLocked)
+        assertTrue(mutex.tryLock(owner));mutex.unlock(owner)
+    }
+    @Test fun staleOrWrongWireLeaseCannotAccessOrReleaseCurrentOwner(){
+        val mutex=Mutex();val owner=java.util.UUID.randomUUID().toString()
+        assertTrue(mutex.tryLock(owner))
+        assertEquals("lease_unavailable",authFailureCode(runCatching{requireNativeAuthLease(mutex,owner,"wrong")}.exceptionOrNull()!!))
+        assertEquals("lease_unavailable",authFailureCode(runCatching{requireNativeAuthLease(mutex,null,owner)}.exceptionOrNull()!!))
+        assertTrue(mutex.holdsLock(owner));mutex.unlock(owner)
+        assertEquals("lease_unavailable",authFailureCode(runCatching{requireNativeAuthLease(mutex,owner,owner)}.exceptionOrNull()!!))
     }
     @Test fun supabaseAuxiliaryStorageKeysAreRecognized(){
         assertEquals("web_session",nativeAuthStorageName(NativeSession.STORAGE_KEY))
