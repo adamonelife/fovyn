@@ -1,6 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {renderToStaticMarkup} from 'react-dom/server';
-import {cutoffFor,E1RMCalculator} from './PersonalBests';
+import {cutoffFor,E1RMCalculator,ExerciseDetail} from './PersonalBests';
+import {buildStrengthAnalytics,type StrengthSet} from './strengthDomain';
 
 describe('personal bests presentation',()=>{
  it('computes inclusive day ranges and calendar-month boundaries',()=>{
@@ -25,5 +26,12 @@ describe('personal bests presentation',()=>{
   const high=renderToStaticMarkup(<E1RMCalculator initialWeight={50} initialReps={15}/>);
   expect(high).toContain('75 kg');
   expect(high).toContain('not eligible for official e1RM PBs');
+ });
+ it('shows explicit empty states rather than fabricated records',()=>{
+  const set:StrengthSet={id:'set-1',exerciseId:'ex-1',exerciseName:'Incline press',sessionId:'s-1',date:'2026-12-03',weightKg:0,reps:8,completed:false};
+  const markup=renderToStaticMarkup(<ExerciseDetail record={buildStrengthAnalytics([set]).exercises[0]}/>);
+  expect(markup).toContain('No qualifying set');
+  expect(markup).toContain('No qualifying sets in this time period');
+  expect(markup).not.toContain('0 kg');
  });
 });
