@@ -46,8 +46,8 @@ export async function importReferenceExercise(input:{reference:ReferenceExercise
    owner_id:owner,exercise_key:key,name,exercise_alias:reference.name,aliases:[...new Set([reference.name,name,reference.variation])],
    movement_family_id:family.id,variation_label:reference.variation,movement_family_status:'confirmed',equipment:reference.equipment==='Unspecified'?null:reference.equipment,
    muscle_group:reference.muscle,unilateral:reference.unilateral,resistance_type:referenceResistance(reference.equipment),
-   weight_convention:referenceWeightConvention(reference.equipment,reference.unilateral),active:true,default_sets:3,measurement_type:'Reps',progression_type:'DOUBLE_PROGRESSION',increment_kg:2.5,
-   source_payload:{source:'external_reference_v2',reference_source:reference.source,reference_id:reference.id,reference_url:reference.sourceUrl,license:reference.license,original_name:reference.name}
+   weight_convention:referenceWeightConvention(reference.equipment,reference.unilateral),active:true,default_sets:3,measurement_type:reference.category==='cardio'?'Minutes':reference.category==='stretching'?'Seconds':'Reps',progression_type:'DOUBLE_PROGRESSION',increment_kg:2.5,
+   source_payload:{source:'external_reference_v2',reference_source:reference.source,reference_id:reference.id,reference_url:reference.sourceUrl,license:reference.license,original_name:reference.name,instructions:reference.instructions}
   }).select().single();
   if(created.error?.code==='23505'){
    const raced=await supabase.from('training_exercises').select('*').eq('owner_id',owner).eq('exercise_key',key).single();
