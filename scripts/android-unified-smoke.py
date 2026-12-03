@@ -90,7 +90,7 @@ def startup(label):
 def open_health():
     # V2.2 toolbar or V2.2.1 native accessibility action, not an exported Intent.
     items, _ = nodes()
-    return click(items, r"Health Connect|Health Connect (status|settings)|Open Health Connect|Health")
+    return click(items, r"Health Connect|Health Connect (status|settings)|Open Health Connect(?: status)?|(?:♥\s*)?Health")
 
 
 def check_health():
