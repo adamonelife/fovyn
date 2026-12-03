@@ -18,8 +18,8 @@ async function allPages<T>(label:string,query:(from:number,to:number)=>PromiseLi
 }
 function batches<T>(rows:T[]):T[][]{return Array.from({length:Math.ceil(rows.length/BATCH)},(_,i)=>rows.slice(i*BATCH,(i+1)*BATCH));}
 const numberOrNull=(value:unknown)=>value===null||value===undefined||value===''?null:Number.isFinite(Number(value))?Number(value):null;
-type SessionRow={id:string;performed_on:string;gym_id:string|null};
-type ExerciseRow={id:string;name:string;measurement_type:string|null;weight_convention:string|null;movement_family_id:string|null;variation_label:string|null};
+type SessionRow={id:string;performed_on:string;gym_id:string|null;created_at:string|null};
+type ExerciseRow={id:string;name:string;measurement_type:string|null;weight_convention:string|null;resistance_type:string|null;movement_family_id:string|null;variation_label:string|null};
 type SessionExerciseRow={id:string;session_id:string;exercise_id:string;exercise_name_snapshot:string};
 type SetRow={id:string;session_exercise_id:string;set_number:number;load_kg:number|null;target_value:number|null;completed:boolean};
 type NameRow={id:string;name:string};
@@ -31,16 +31,17 @@ export function mapStrengthSets(sessions:SessionRow[],exercises:ExerciseRow[],se
   const entry=entryById.get(row.session_exercise_id),session=entry&&sessionById.get(entry.session_id);
   if(!entry||!session)return [];
   const exercise=exerciseById.get(entry.exercise_id),familyId=exercise?.movement_family_id??null,gymId=session.gym_id??null;
-  return [{id:row.id,exerciseId:entry.exercise_id,exerciseName:exercise?.name??entry.exercise_name_snapshot,sessionId:session.id,date:session.performed_on,weightKg:numberOrNull(row.load_kg),reps:numberOrNull(row.target_value),completed:row.completed===true,measurementType:exercise?.measurement_type??null,weightConvention:exercise?.weight_convention??null,gymId,gymName:gymId?gymNames.get(gymId)??null:null,familyId,familyName:familyId?familyNames.get(familyId)??null:null,variationLabel:exercise?.variation_label??null,setNumber:row.set_number,setKind:null}];
+  const weightConvention=exercise?.weight_convention??(exercise?.resistance_type==='assisted_bodyweight'?'bodyweight_assistance':exercise?.resistance_type==='bodyweight'?'bodyweight_only':null);
+  return [{id:row.id,exerciseId:entry.exercise_id,exerciseName:exercise?.name??entry.exercise_name_snapshot,sessionId:session.id,date:session.performed_on,sessionCreatedAt:session.created_at??null,weightKg:numberOrNull(row.load_kg),reps:numberOrNull(row.target_value),completed:row.completed===true,measurementType:exercise?.measurement_type??null,weightConvention,gymId,gymName:gymId?gymNames.get(gymId)??null:null,familyId,familyName:familyId?familyNames.get(familyId)??null:null,variationLabel:exercise?.variation_label??null,setNumber:row.set_number,setKind:null}];
  });
 }
 
 export async function loadStrengthSets():Promise<StrengthSet[]>{
  const owner=await requireOwner();
- const sessions=await allPages<SessionRow>('Strength history',(from,to)=>supabase.from('training_sessions').select('id,performed_on,gym_id').eq('owner_id',owner).order('id').range(from,to));
+ const sessions=await allPages<SessionRow>('Strength history',(from,to)=>supabase.from('training_sessions').select('id,performed_on,gym_id,created_at').eq('owner_id',owner).order('id').range(from,to));
  if(!sessions.length)return [];
  const [exercises,families,gyms]=await Promise.all([
-  allPages<ExerciseRow>('Exercise variations',(from,to)=>supabase.from('training_exercises').select('id,name,measurement_type,weight_convention,movement_family_id,variation_label').eq('owner_id',owner).order('id').range(from,to)),
+  allPages<ExerciseRow>('Exercise variations',(from,to)=>supabase.from('training_exercises').select('id,name,measurement_type,weight_convention,resistance_type,movement_family_id,variation_label').eq('owner_id',owner).order('id').range(from,to)),
   allPages<NameRow>('Movement families',(from,to)=>supabase.from('training_movement_families').select('id,name').eq('owner_id',owner).order('id').range(from,to)),
   allPages<NameRow>('Gym profiles',(from,to)=>supabase.from('training_gym_profiles').select('id,name').eq('owner_id',owner).order('id').range(from,to)),
  ]);
