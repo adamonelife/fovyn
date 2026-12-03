@@ -2,8 +2,9 @@ import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {ArrowLeft,Plus,Search} from 'lucide-react';
 import type {MovementFamily,GymProfile} from './gymRepository';
 import type {ExerciseProfile} from './exerciseRepository';
-import {normalizeExerciseReference,sameReferenceVariation,searchExerciseReference,searchExerciseReferenceLocal,type ReferenceExercise} from './exerciseReference';
+import {normalizeExerciseReference,referenceWeightConvention,sameReferenceVariation,searchExerciseReference,searchExerciseReferenceLocal,type ReferenceExercise} from './exerciseReference';
 import {importReferenceExercise} from './exerciseReferenceRepository';
+const referenceSourceLabel=(item:ReferenceExercise)=>item.source==='fovyn'?'Fovyn equipment choice':item.source==='kinetic'?'Kinetic.place':'Free Exercise DB';
 
 export default function ReferenceExercisePicker({initialQuery='',families,gyms,exercises,initialFamily,initialGymId='',requiredFamilyId,onDone,onBack,renderPersonal,onManual,contextReady=true}:{
  initialQuery?:string;families:MovementFamily[];gyms:GymProfile[];exercises:ExerciseProfile[];initialFamily?:MovementFamily;initialGymId?:string;requiredFamilyId?:string;onDone:(row:any,existing:boolean)=>void|Promise<void>;onBack:()=>void;
@@ -49,10 +50,12 @@ export default function ReferenceExercisePicker({initialQuery='',families,gyms,e
   <label className="movement-gym">Movement family<select value={familyId} disabled={Boolean(requiredFamilyId)} onChange={e=>setFamilyId(e.target.value)}><option value="">Create equipment-neutral family</option>{eligible.map(f=><option key={f.id} value={f.id}>{f.name}</option>)}</select></label>
   {!familyId&&<label className="movement-gym">Movement family name<input value={newName} maxLength={80} placeholder="e.g. Incline Chest Press" onChange={e=>setNewName(e.target.value)}/><small>What movement are you training? Equipment belongs in the variation, not the family name.</small></label>}
   <p className="movement-helper">Variation: <b>{selected.variation}</b>{duplicate?' · Already in your library':''}</p>
+  {selected.source==='fovyn'&&<p className="movement-helper">Confirm this machine actually uses the listed loading and arm configuration. Brand names alone do not determine the machine type.</p>}
+  {selected.machineAttributes?.loading!=='unspecified'&&selected.machineAttributes&&<p className="movement-helper">Record weight {referenceWeightConvention(selected.equipment,selected.unilateral,selected.machineAttributes)==='per_side'?'per side':'as the total external load'} for this variation. Existing exercises retain their own load convention.</p>}
   <label className="movement-gym">Gym availability<select value={gymId} onChange={e=>{setGymId(e.target.value);if(!e.target.value)setPreferred(false)}}><option value="">Personal library only</option>{gyms.map(g=><option key={g.id} value={g.id}>{g.name}{g.id===initialGymId?' (current)':''}</option>)}</select></label>
   {gymId&&<label className="save-gym-preference"><input type="checkbox" checked={preferred} onChange={e=>setPreferred(e.target.checked)}/> Mark preferred at this gym</label>}
   {selected.instructions.length>0&&<details className="custom-variation"><summary>Reference instructions</summary><ol>{selected.instructions.map((step,i)=><li key={i}>{step}</li>)}</ol><small>General technique information, not personalised medical advice.</small></details>}
-  <p className="movement-helper">Source: <a href={selected.sourceUrl} target="_blank" rel="noreferrer">{selected.source==='kinetic'?'Kinetic.place':'Free Exercise DB'}</a> · {selected.license}</p>
+  <p className="movement-helper">Source: {selected.source==='fovyn'?referenceSourceLabel(selected):<><a href={selected.sourceUrl} target="_blank" rel="noreferrer">{referenceSourceLabel(selected)}</a> · {selected.license}</>}</p>
   {error&&<p className="workout-error" role="alert">{error}</p>}
   <button type="button" className="save-record" disabled={saving||(!familyId&&!newName.trim())||Boolean(duplicate?.archived_at)} onClick={save}><Plus/>{saving?'Saving…':duplicate?'Use existing variation':'Add variation'}</button>
   {duplicate?.archived_at&&<p className="workout-error">Restore the archived exercise from your library first.</p>}
@@ -62,9 +65,9 @@ export default function ReferenceExercisePicker({initialQuery='',families,gyms,e
   {renderPersonal&&<h4>Reference catalogue</h4>}
   {renderPersonal&&query.trim().length<2&&<p className="movement-helper">Enter at least two characters to find reference exercises.</p>}
   <button type="button" className="soft-button" disabled={loading||query.trim().length<2} onClick={()=>void search()}>{loading?'Searching…':renderPersonal?'Search online catalogue':'Search catalogue'}</button>
-  {offline&&searched&&!loading&&<p className="movement-helper">Showing licensed local reference index{renderPersonal?'.':' (online results unavailable or no exact match).'}</p>}
+  {offline&&searched&&!loading&&<p className="movement-helper">Showing licensed local reference index and Fovyn equipment choices{renderPersonal?'.':' (online results unavailable or no exact match).'}</p>}
   {error&&<p className="workout-error" role="alert">{error}</p>}
-  {!loading&&<div className="movement-family-results">{shownItems.map(item=><button key={item.source+'-'+item.id} type="button" disabled={!contextReady} onClick={()=>choose(item)}><span><b>{item.familyHint??'Choose movement family'} → {item.variation}</b><small>{item.name} · {item.equipment} · {item.muscle} · {item.source==='kinetic'?'Kinetic.place':'Free Exercise DB'}</small></span></button>)}</div>}
+  {!loading&&<div className="movement-family-results">{shownItems.map(item=><button key={item.source+'-'+item.id} type="button" disabled={!contextReady} onClick={()=>choose(item)}><span><b>{item.familyHint??'Choose movement family'} → {item.variation}</b><small>{item.name} · {item.equipment} · {item.muscle} · {referenceSourceLabel(item)}</small></span></button>)}</div>}
   {searched&&!loading&&!error&&!shownItems.length&&<p className="ui-empty">No reference matches. Try a different name or create a manual variation.</p>}
   {onManual&&<button type="button" className="soft-button" onClick={()=>onManual(query)}><Plus/> Create manual variation</button>}
  </section>;

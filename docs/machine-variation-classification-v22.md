@@ -1,0 +1,7 @@
+# Machine variation classification (V2.2)
+
+Fovyn adds distinct chest-press choices for incline, flat and decline: plate-loaded or selectorised machines, with independent or linked arms. Independent-arm choices can be recorded as two-arm or single-arm execution. Independent arms describe the machine mechanism, not necessarily unilateral execution.
+
+The local search includes these Fovyn-authored equipment choices alongside the existing licensed catalogue; the external catalogue and its source attribution are unchanged. Search accepts common aliases such as iso-lateral, isolated plate press, selectorized, weight stack and Hammer Strength incline press. A brand alias is a search aid, not evidence of a specific machine mechanism; confirm the actual machine before adding a variation.
+
+New variations use existing owner-scoped exercise rows with independent IDs and descriptive `equipment` and `variation_label` values. The existing `plate_loaded` resistance enum and `source_payload.machine_attributes` record the classification without a migration. Independent plate-loaded machines explicitly use per-side load for both single- and two-arm execution, with no automatic weight doubling; other configurations retain the shown convention. Existing profiles, gym configurations, sets and PB histories are unchanged. An existing generic machine profile is never automatically reclassified or reused as a classified machine solely because of shared family or overlapping aliases.
