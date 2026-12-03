@@ -1,0 +1,17 @@
+import {describe,expect,it,vi} from 'vitest';
+// @ts-expect-error server ESM module is not part of the client TS compilation.
+import {visionHandler,normalizePlan,normalizePhoto,validateRequest} from '../server/nutrition-ai.js';
+const image='data:image/jpeg;base64,YWJj';
+const env={SUPABASE_URL:'https://test.local',SUPABASE_ANON_KEY:'fixture',OPENAI_API_KEY:'fixture',FOVYN_NUTRITION_AI_ENABLED:'true',FOVYN_NUTRITION_AI_ALLOWED_USER_IDS:'user-fixture'};
+const req={method:'POST',headers:{authorization:'Bearer fixture'},body:{week:'2026-11-23',images:[image]}};
+function response(){const record={statusCode:0,body:undefined as unknown};const res={setHeader:vi.fn(),status(n:number){record.statusCode=n;return res},json(body:unknown){record.body=body;return res}};return{res,record}}
+const auth=()=>new Response(JSON.stringify({id:'user-fixture'}),{status:200});
+describe('nutrition vision server, fixture only',()=>{
+ it('rejects unauthorized before any request',async()=>{const {res,record}=response();const request=vi.fn();await visionHandler('photo',{...req,headers:{}},res,{env,request});expect(record.statusCode).toBe(401);expect(request).not.toHaveBeenCalled()});
+ it('keeps paid service disabled even when a key exists',async()=>{const {res,record}=response();const request=vi.fn().mockImplementation(auth);await visionHandler('photo',req,res,{env:{...env,FOVYN_NUTRITION_AI_ENABLED:'false'},request});expect(record.statusCode).toBe(503);expect(request).toHaveBeenCalledTimes(1)});
+ it('denies authenticated but non-approved user',async()=>{const {res,record}=response();const request=vi.fn().mockImplementation(auth);await visionHandler('plan',req,res,{env:{...env,FOVYN_NUTRITION_AI_ALLOWED_USER_IDS:'different-user'},request});expect(record.statusCode).toBe(503);expect(request).toHaveBeenCalledTimes(1)});
+ it('validates count, dates and format',()=>{expect(validateRequest(req.body,'plan')).toBe(true);expect(validateRequest({...req.body,week:'2026-11-24'},'plan')).toBe(false);expect(validateRequest({images:[image,image]},'photo')).toBe(false)});
+ it('does not assign ambiguous meal dates or missing macros',()=>{const r=normalizePlan({meals:[{name:'Soup',meal_date:'2026-11-20',meal_type:'lunch',protein_g:-1}]},'2026-11-23');expect(r.meals[0].meal_date).toBeNull();expect(r.meals[0].protein_g).toBeNull();expect(r.meals[0].calories).toBeNull()});
+ it('validates mocked photo output and structured schema/no retention',async()=>{const {res,record}=response();const reply={name:'Rice',ingredients:[{name:'rice',grams:150,calories:190,protein_g:4,carbs_g:42,fat_g:0,fibre_g:1,confidence:'low'}]};const request=vi.fn().mockImplementationOnce(auth).mockResolvedValueOnce(new Response(JSON.stringify({choices:[{finish_reason:'stop',message:{content:JSON.stringify(reply)}}]})));await visionHandler('photo',req,res,{env,request});expect(record.statusCode).toBe(200);expect(record.body).toEqual(normalizePhoto(reply));const payload=JSON.parse(request.mock.calls[1][1].body);expect(payload.store).toBe(false);expect(payload.response_format.json_schema.strict).toBe(true)});
+ it('does not return partial output',async()=>{const {res,record}=response();const request=vi.fn().mockImplementationOnce(auth).mockResolvedValueOnce(new Response(JSON.stringify({choices:[{finish_reason:'length',message:{content:'{}'}}]})));await visionHandler('plan',req,res,{env,request});expect(record.statusCode).toBe(502)});
+});
