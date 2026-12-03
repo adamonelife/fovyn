@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { Apple, Archive, ChevronRight, Plus, Trash2, X } from "lucide-react";
+import { Apple, Archive, ChevronRight, Plus, Trash2, X, Search, Camera, Barcode, CalendarDays, Star } from "lucide-react";
 import {
   archiveItem,
   entryPersistenceId,
@@ -19,6 +19,10 @@ import {
   type NutritionTarget,
 } from "./nutritionRepository";
 import MealPlan from "./MealPlan";
+import FoodSearch, { newPersonalFood } from "./FoodSearch";
+import { fromPersonal, type CatalogueFood } from "./foodCatalogue";
+import BarcodeScanner from "./BarcodeScanner";
+import MealPhoto from "./MealPhoto";
 import { formatDisplayLabel } from "./displayLabels";
 import { LogEmptyState, LogItemCard, LogSection } from "./ui";
 
@@ -205,6 +209,7 @@ function EntryEditor({
           occurredAt: occurred,
           notes,
           goalIds,
+          foodSnapshot:entry?.food_snapshot,
           ...macros,
         },
         entryPersistenceId(entry),
@@ -682,6 +687,9 @@ export default function NutritionModule({
     }>(),
     [adding, setAdding] = useState<NutritionItem["kind"]>(),
     [editingItem, setEditingItem] = useState<NutritionItem>(),
+    [foodDiscovery,setFoodDiscovery] = useState<{meal?:MealType;food?:CatalogueFood;recipe?:boolean;recipeItem?:NutritionItem}>(),
+    [barcodeOpen,setBarcodeOpen]=useState(false),
+    [photoOpen,setPhotoOpen]=useState(false),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true);
   const load = async () => {
@@ -702,6 +710,18 @@ export default function NutritionModule({
   useEffect(() => {
     load();
   }, []);
+  const repeatBusy=useRef(false);
+  const repeatYesterdayBreakfast=async()=>{
+    if(repeatBusy.current)return;
+    repeatBusy.current=true;
+    try{
+      const previous=data.entries.filter(e=>e.meal_type==="breakfast"&&dayKey(new Date(e.occurred_at))===shiftDate(selectedDate,-1));
+      if(data.entries.some(e=>e.meal_type==="breakfast"&&dayKey(new Date(e.occurred_at))===selectedDate)){setError("Breakfast is already logged for this date. Use Repeat on individual foods.");return;}
+      for(const e of previous)await saveEntry({sourceItemId:e.source_item_id,entryKind:e.entry_kind==="meal_plan"?"food":e.entry_kind,name:e.name,mealType:"breakfast",customMeal:"",healthy:e.healthy,occurredAt:selectedDate+"T08:00:00",notes:e.notes??"",goalIds:[],foodSnapshot:e.food_snapshot,calories:e.calories,protein_g:e.protein_g,carbs_g:e.carbs_g,fat_g:e.fat_g,fibre_g:e.fibre_g});
+      await load();
+    }catch(reason){setError(reason instanceof Error?reason.message:"Unable to repeat breakfast");await load();}
+    finally{repeatBusy.current=false;}
+  };
   const matches = (entry: NutritionEntry) =>
       `${entry.name} ${entry.meal_type} ${entry.entry_kind}`
         .toLowerCase()
@@ -722,13 +742,14 @@ export default function NutritionModule({
           <p className="eyebrow">NUTRITION</p>
           <h1>Nutrition</h1>
         </div>
-        <div className="meal-plan-header-actions"><button className="soft-button" onClick={()=>setView("plan")}>Import Meal Plan</button><button
-          className="soft-button"
-          onClick={() => setAddingEntry({ meal: "snack", date: selectedDate })}
-        >
-          <Plus /> Log Food
-        </button></div>
       </header>
+      <div className="nutrition-primary-actions">
+        <button onClick={()=>setFoodDiscovery({})}><Search/> Search Food</button>
+        <button onClick={()=>setBarcodeOpen(true)}><Barcode/> Scan Barcode</button>
+        <button onClick={()=>setPhotoOpen(true)}><Camera/> Photograph Meal</button>
+        <button onClick={()=>setView("plan")}><CalendarDays/> Import Meal Plan</button>
+      </div>
+      <button className="nutrition-manual-link" onClick={()=>setAddingEntry({meal:"snack",date:selectedDate})}><Plus size={16}/> Quick manual entry</button>
       <nav className="nutrition-tabs">
         {(["today", "plan", "meals", "saved", "history", "targets"] as View[]).map(
           (value) => (
@@ -779,17 +800,20 @@ export default function NutritionModule({
                     {key === "calories" ? "" : "g"}
                   </b>
                   <small>{nutrientLabels[key]}</small>
+                  {data.targets.find(t=>t.nutrient===key)?.maximum_value!=null&&<small>Remaining {Math.max(0,decimal(data.targets.find(t=>t.nutrient===key)!.maximum_value!-daily[key]))}</small>}
+                  {data.targets.find(t=>t.nutrient===key)?.minimum_value!=null&&<small>Target {data.targets.find(t=>t.nutrient===key)!.minimum_value}</small>}
                 </span>
               ))}
             </div>
           </section>
           <MealPlan mode="today" selectedDate={selectedDate} onChanged={async()=>setData(await loadNutrition())} onImport={()=>setView("plan")}/>
-          <section className="meal-plan-panel"><h3>Quick log · recent / saved</h3><div className="meal-plan-actions">{data.items.slice(0,4).map(item=><button key={item.id} onClick={()=>setEditing({...item,id:"",source_item_id:item.id,entry_kind:item.kind,meal_type:"snack",custom_meal:null,occurred_at:new Date(selectedDate+"T12:00:00").toISOString(),notes:null,corrected_at:null,goalIds:[]})}>{item.name}</button>)}{data.entries.filter((e,i,a)=>a.findIndex(x=>x.name===e.name)===i).slice(0,4).map(e=><button key={e.id} onClick={()=>setEditing({...e,id:"",occurred_at:new Date(selectedDate+"T12:00:00").toISOString(),corrected_at:null,goalIds:[]})}>Repeat {e.name}</button>)}</div></section>
+          {data.entries.some(e=>e.meal_type==="breakfast"&&dayKey(new Date(e.occurred_at))===shiftDate(selectedDate,-1))&&!data.entries.some(e=>e.meal_type==="breakfast"&&dayKey(new Date(e.occurred_at))===selectedDate)&&<button className="soft-button" onClick={repeatYesterdayBreakfast}>Repeat previous day's breakfast</button>}
+          <section className="meal-plan-panel"><h3>Quick log · favourites / recent</h3><div className="meal-plan-actions">{[...data.items].sort((a,b)=>Number(!!b.favourite)-Number(!!a.favourite)).slice(0,6).map(item=><button key={item.id} onClick={()=>setFoodDiscovery({food:fromPersonal(item)})}>{item.favourite?"★ ":""}{item.name}</button>)}{data.entries.filter((e,i,a)=>a.findIndex(x=>x.name===e.name)===i).slice(0,4).map(e=><button key={e.id} onClick={()=>setEditing({...e,id:"",occurred_at:new Date(selectedDate+"T12:00:00").toISOString(),corrected_at:null,goalIds:[]})}>Repeat {e.name}</button>)}</div></section>
           {mealTypes.map((meal) => (
             <MealSection
               meal={meal}
               entries={dayEntries.filter((entry) => entry.meal_type === meal)}
-              add={() => setAddingEntry({ meal, date: selectedDate })}
+              add={() => setFoodDiscovery({meal})}
               edit={setEditing}
               remove={(entry) =>
                 confirm(
@@ -839,9 +863,9 @@ export default function NutritionModule({
         <section>
           <button
             className="nutrition-add-item"
-            onClick={() => setAdding(view === "meals" ? "food" : "saved_meal")}
+            onClick={() => view==="meals"?setFoodDiscovery({food:newPersonalFood()}):setFoodDiscovery({recipe:true})}
           >
-            <Plus /> Add {view === "meals" ? "Food" : "Saved Meal"}
+            <Plus /> Add {view === "meals" ? "Food" : "Recipe"}
           </button>
           <div className="nutrition-library">
             {data.items
@@ -853,26 +877,12 @@ export default function NutritionModule({
                 <article key={item.id}>
                   <div>
                     <h3>{item.name}</h3>
-                    <p>{macroLine(item)}</p>
+                    <p>{macroLine(item)}{item.basis_amount&&item.basis_unit?` · per ${item.basis_amount} ${item.basis_unit}`:""}</p>
                   </div>
-                  <button onClick={() => setEditingItem(item)}>Edit</button>
+                  <button aria-label={item.favourite?"Unfavourite":"Favourite"} onClick={()=>{const {id,...input}=item;saveItem({...input,favourite:!item.favourite},id).then(load).catch(e=>setError(e.message));}}><Star size={18} fill={item.favourite?"currentColor":"none"}/></button>
+                  <button onClick={() => item.recipe_components?.length?setFoodDiscovery({recipe:true,recipeItem:item}):item.kind==="food"?setFoodDiscovery({food:fromPersonal(item)}):setEditingItem(item)}>Edit</button>
                   <button
-                    onClick={() =>
-                      setEditing({
-                        ...item,
-                        id: "",
-                        source_item_id: item.id,
-                        entry_kind: item.kind,
-                        meal_type: "snack",
-                        custom_meal: null,
-                        occurred_at: new Date(
-                          `${selectedDate}T12:00:00`,
-                        ).toISOString(),
-                        notes: null,
-                        corrected_at: null,
-                        goalIds: [],
-                      })
-                    }
+                    onClick={() =>setFoodDiscovery({food:fromPersonal(item)})}
                   >
                     Log
                   </button>
@@ -885,6 +895,9 @@ export default function NutritionModule({
         </section>
       )}
       {view === "targets" && <Targets data={data} reload={load} />}{" "}
+      {foodDiscovery&&<FoodSearch key={foodDiscovery.food?.barcode||foodDiscovery.food?.personalId||"search"} data={data} selectedDate={selectedDate} initialMeal={foodDiscovery.meal} initialFood={foodDiscovery.food} recipeMode={foodDiscovery.recipe} recipeItem={foodDiscovery.recipeItem} onClose={()=>setFoodDiscovery(undefined)} onSaved={()=>{setFoodDiscovery(undefined);load();}}/>}
+      {barcodeOpen&&<BarcodeScanner onClose={()=>setBarcodeOpen(false)} findSaved={barcode=>{const item=data.items.find(i=>i.barcode===barcode);return item?fromPersonal(item):undefined;}} onProduct={product=>{setBarcodeOpen(false);setFoodDiscovery({food:product});}}/>}
+      {photoOpen&&<MealPhoto selectedDate={selectedDate} onClose={()=>setPhotoOpen(false)} onSaved={()=>{setPhotoOpen(false);load();}}/>}
       {(editing || addingEntry) && (
         <EntryEditor
           data={data}
