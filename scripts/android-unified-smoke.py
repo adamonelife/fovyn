@@ -7,6 +7,7 @@ The absent Samsung exporter limits real health checks to empty/permission/error.
 """
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -22,16 +23,19 @@ PKG = "com.fovyn.app"
 ACTIVITY = PKG + "/com.fovyn.health.UnifiedActivity"
 REPORT = {"baseline": BASELINE, "productionAccountUsed": False, "uploadsEnabled": False,
           "syntheticFixture": not BASELINE}
+SLOW_EMULATOR = os.environ.get("SOFTWARE_EMULATION") == "true"
 
 
-def adb(*args, timeout=15, check=True):
+def adb(*args, timeout=None, check=True):
+    if timeout is None:
+        timeout = 60 if SLOW_EMULATOR else 15
     return subprocess.run(["adb", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                           timeout=timeout, check=check).stdout
 
 
 def nodes():
     try:
-        adb("shell", "uiautomator", "dump", "--compressed", "/sdcard/fovyn-smoke.xml", timeout=12)
+        adb("shell", "uiautomator", "dump", "--compressed", "/sdcard/fovyn-smoke.xml", timeout=60 if SLOW_EMULATOR else 12)
         xml = adb("exec-out", "cat", "/sdcard/fovyn-smoke.xml")
         return list(ET.fromstring(xml).iter("node")), xml
     except (ET.ParseError, subprocess.SubprocessError):
@@ -70,7 +74,7 @@ def click(items, pattern):
 
 
 def startup(label, expected="login", recover=False):
-    deadline = time.monotonic() + 120
+    deadline = time.monotonic() + (300 if SLOW_EMULATOR else 120)
     texts = []
     xml = b""
     state = "unclassified"
@@ -160,7 +164,7 @@ def check_health():
         return False
     time.sleep(2)
     capture("health-initial")
-    deadline = time.monotonic() + 35
+    deadline = time.monotonic() + (120 if SLOW_EMULATOR else 35)
     clicked = False
     while time.monotonic() < deadline:
         items, xml = nodes()
@@ -181,7 +185,7 @@ def check_health():
         return False
     # Give the candidate's bounded independent reads room to complete. Scroll
     # only downward to find the legacy V2.2 status beneath its technical panel.
-    deadline = time.monotonic() + 85
+    deadline = time.monotonic() + (240 if SLOW_EMULATOR else 85)
     state = "no terminal result"
     while time.monotonic() < deadline:
         items, xml = nodes()
@@ -217,8 +221,10 @@ def main():
     adb("shell", "wm", "size", "720x1440")
     adb("shell", "wm", "density", "320")
     adb("logcat", "-c")
-    adb("install", "-r", APK, timeout=60)
-    adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+    # Hosted TCG successfully boots but dexopt/install can take minutes. Leave
+    # production startup deadlines untouched; only extend host-side ADB waits.
+    adb("install", "-r", APK, timeout=300 if SLOW_EMULATOR else 90)
+    adb("shell", "am", "start", "-W", "-n", ACTIVITY, timeout=120 if SLOW_EMULATOR else 30)
     cold = startup("cold-start", recover=not BASELINE)
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     time.sleep(1)

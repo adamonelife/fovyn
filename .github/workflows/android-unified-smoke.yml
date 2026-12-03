@@ -16,7 +16,7 @@ permissions:
 jobs:
   runtime:
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 75
     env:
       BASELINE: ${{ github.ref_name == 'v222-emulator-qa' || inputs.baseline }}
     steps:
