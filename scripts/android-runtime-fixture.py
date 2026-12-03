@@ -60,6 +60,9 @@ object RuntimeFixture {
     }
     fun seedIfRequested(context:Context) {
         check(BuildConfig.DEBUG && BuildConfig.UNIFIED_APP)
+        // WebViewClient covers page requests; service workers have a separate
+        // network path, so explicitly block that in this disposable process.
+        android.webkit.ServiceWorkerController.getInstance().serviceWorkerWebSettings.blockNetworkLoads=true
         val marker=File(context.filesDir,"fovyn-runtime-expired")
         if(marker.exists()) {
             check(marker.delete())
@@ -71,6 +74,7 @@ object RuntimeFixture {
         val url=request.url
         if(url.scheme=="https" && url.host=="fovyn-plum.vercel.app" && (url.port==-1 || url.port==443) && request.method=="GET") {
             val name=url.path?.trimStart('/')?.ifBlank { "index.html" } ?: "index.html"
+            if(name=="sw.js")return json("{}",503)
             if(name.split('/').none { it==".." }) {
                 val mime=when(name.substringAfterLast('.')) {
                     "html"->"text/html"; "js"->"application/javascript"; "css"->"text/css"; "png"->"image/png";

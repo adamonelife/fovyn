@@ -119,7 +119,9 @@ def open_health():
         return False
     for _ in range(18):
         items, _ = nodes()
-        if click(items, r"Review device permissions|Check data on this device"):
+        # Enter via the explicit permission action; it opens the same native
+        # panel without pre-starting Check Data, allowing us to test the button.
+        if click(items, r"Review device permissions"):
             return True
         adb("shell", "input", "swipe", "350", "1100", "350", "300", "400")
         time.sleep(1)
@@ -257,7 +259,8 @@ finally:
     # Filter local logs to app diagnostic and Android runtime tags; do not use
     # authenticated accounts, record payloads, or unfiltered system logs.
     try:
-        logs = adb("logcat", "-d", "-v", "brief", "FovynHealth:I", "FovynStartup:I", "FovynAuth:I", "AndroidRuntime:E", "*:S")
+        logs = adb("logcat", "-d", "-v", "brief", "FovynHealth:I", "FovynStartup:I", "FovynNativeAuth:D",
+                   "FovynAuthDiagnostic:I", "FovynHealthCheck:I", "AndroidRuntime:E", "*:S")
         (OUT / "app-diagnostics.txt").write_bytes(logs)
     except subprocess.SubprocessError:
         pass
