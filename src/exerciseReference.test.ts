@@ -1,5 +1,6 @@
 import {describe,it,expect,vi,afterEach} from 'vitest';
-import {decodeKinetic,decodeLocal,normalizeExerciseReference,referenceFamilyHint,referenceResistance,referenceWeightConvention,rankReference,sameReferenceVariation,searchExerciseReference} from './exerciseReference';
+import {decodeKinetic,decodeLocal,normalizeExerciseReference,referenceFamilyHint,referenceResistance,referenceWeightConvention,rankReference,sameReferenceVariation,searchExerciseReference,matchesPersonalExerciseSearch} from './exerciseReference';
+import localIndex from '../public/reference/exercises-v2.json';
 const machine={id:'kinetic-fixture-1',name:'One-Arm Machine Incline Chest Press',category:'strength',muscleGroups:[{slug:'chest',type:'primary'}],equipment:[{name:'Machine'}],instructions:['Fixture technique note']};
 describe('V2 exercise provider',()=>{
  afterEach(()=>vi.unstubAllGlobals());
@@ -29,6 +30,17 @@ describe('V2 exercise provider',()=>{
  it('validates malformed provider response and ignores malformed records',()=>{
   expect(()=>decodeKinetic({results:[]})).toThrow();
   expect(decodeKinetic({data:[{},null,machine]})).toHaveLength(1);
+ });
+ it('finds an external exercise from the production catalogue using the shared search path',async()=>{
+  expect(localIndex).toHaveLength(876);
+  vi.resetModules();
+  const fetcher=vi.fn().mockResolvedValue({ok:true,json:async()=>localIndex});vi.stubGlobal('fetch',fetcher);
+  const {searchExerciseReferenceLocal}=await import('./exerciseReference');
+  const rows=await searchExerciseReferenceLocal('dumbbell lateral raise');
+  expect(rows.length).toBeGreaterThan(0);expect(rows[0].source).toBe('free-exercise-db');
+  expect(rows[0].familyHint).toBe('Lateral Raise');
+  expect(fetcher).toHaveBeenCalledWith('/reference/exercises-v2.json',{credentials:'same-origin'});
+  expect(matchesPersonalExerciseSearch('DB raise',['Shoulder Raise','Dumbbell'])).toBe(true);
  });
  it('returns compact local reference on API outage',async()=>{
   const fetcher=vi.fn().mockResolvedValueOnce({ok:false,status:503}).mockResolvedValueOnce({ok:true,json:async()=>[{id:'fallback',name:'Dumbbell Lateral Raise',equipment:'dumbbell',muscles:['shoulders'],category:'strength'}]});

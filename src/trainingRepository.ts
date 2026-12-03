@@ -66,7 +66,7 @@ export async function loadWorkout(
   gymId?:string,
 ) {
   const owner = await requireOwner();
-  const [ex, ru, se] = await Promise.all([
+  const [ex, ru, se, familyRows, availability] = await Promise.all([
     supabase!
       .from("training_exercises")
       .select("*")
@@ -81,10 +81,16 @@ export async function loadWorkout(
       .from("training_sessions")
       .select("id,legacy_session_id,performed_on")
       .eq("owner_id", owner),
+    supabase!.from('training_movement_families').select('id,name').eq('owner_id',owner),
+    gymId?supabase!.from('training_gym_exercises').select('exercise_id,is_available,is_preferred').eq('owner_id',owner).eq('gym_id',gymId):Promise.resolve({data:[],error:null}),
   ]);
   fail("Exercises", ex.error);
   fail("Rules", ru.error);
   fail("Sessions", se.error);
+  fail('Movement families',familyRows.error);
+  fail('Gym exercise availability',availability.error);
+  const familyNames=new Map((familyRows.data??[]).map(row=>[row.id,row.name]));
+  const gymByExercise=new Map((availability.data??[]).map(row=>[row.exercise_id,row]));
   const exercises: Exercise[] = (ex.data ?? []).map((r) => ({
     profileId:r.id,
     exerciseId: r.exercise_key,
@@ -105,6 +111,9 @@ export async function loadWorkout(
     resistanceType:r.resistance_type,
     unilateral:Boolean(r.unilateral ?? r.source_payload?.unilateral),
     movementFamilyId:r.movement_family_id,
+    familyName:familyNames.get(r.movement_family_id),
+    gymAvailable:gymByExercise.get(r.id)?.is_available===true,
+    gymPreferred:gymByExercise.get(r.id)?.is_preferred===true,
     variationLabel:r.variation_label??r.name,
     aliases:r.aliases??[],
   }));
@@ -174,14 +183,9 @@ export async function loadWorkout(
     .eq("template_id", template.data.id)
     .order("position");
   fail("Template exercises", slots.error);
-  const [preferences,availability]=gymId?await Promise.all([
-    supabase!.from('training_gym_template_preferences').select('template_slot_id,exercise_id').eq('owner_id',owner).eq('gym_id',gymId).eq('template_id',template.data.id),
-    supabase!.from('training_gym_exercises').select('exercise_id,is_available,is_preferred').eq('owner_id',owner).eq('gym_id',gymId)
-  ]):[{data:[],error:null},{data:[],error:null}] as any;
-  fail('Gym workout preferences',preferences.error);fail('Gym exercise availability',availability.error);
+  const preferences=gymId?await supabase!.from('training_gym_template_preferences').select('template_slot_id,exercise_id').eq('owner_id',owner).eq('gym_id',gymId).eq('template_id',template.data.id):{data:[],error:null};
+  fail('Gym workout preferences',preferences.error);
   const preferredBySlot=new Map((preferences.data??[]).map((x:any)=>[x.template_slot_id,x.exercise_id]));
-  const gymByExercise=new Map((availability.data??[]).map((x:any)=>[x.exercise_id,x]));
-  exercises.forEach((exercise:any)=>{const meta=gymByExercise.get(exercise.profileId);exercise.gymAvailable=meta?.is_available===true;exercise.gymPreferred=meta?.is_preferred===true});
   const mapped: TemplateSlot[] = (slots.data ?? []).map((r:any) => {
     const selected=preferredBySlot.get(r.id)??r.default_exercise_id;
     const exercise=exercises.find((x:any)=>x.profileId===selected);

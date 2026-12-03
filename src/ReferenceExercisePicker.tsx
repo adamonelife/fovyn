@@ -1,12 +1,13 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {ArrowLeft,Plus,Search} from 'lucide-react';
 import type {MovementFamily,GymProfile} from './gymRepository';
 import type {ExerciseProfile} from './exerciseRepository';
-import {normalizeExerciseReference,sameReferenceVariation,searchExerciseReference,type ReferenceExercise} from './exerciseReference';
+import {normalizeExerciseReference,sameReferenceVariation,searchExerciseReference,searchExerciseReferenceLocal,type ReferenceExercise} from './exerciseReference';
 import {importReferenceExercise} from './exerciseReferenceRepository';
 
-export default function ReferenceExercisePicker({initialQuery='',families,gyms,exercises,initialFamily,initialGymId='',requiredFamilyId,onDone,onBack}:{
- initialQuery?:string;families:MovementFamily[];gyms:GymProfile[];exercises:ExerciseProfile[];initialFamily?:MovementFamily;initialGymId?:string;requiredFamilyId?:string;onDone:(row:any,existing:boolean)=>void;onBack:()=>void;
+export default function ReferenceExercisePicker({initialQuery='',families,gyms,exercises,initialFamily,initialGymId='',requiredFamilyId,onDone,onBack,renderPersonal,onManual,contextReady=true}:{
+ initialQuery?:string;families:MovementFamily[];gyms:GymProfile[];exercises:ExerciseProfile[];initialFamily?:MovementFamily;initialGymId?:string;requiredFamilyId?:string;onDone:(row:any,existing:boolean)=>void|Promise<void>;onBack:()=>void;
+ renderPersonal?:(query:string)=>ReactNode;onManual?:(query:string)=>void;contextReady?:boolean;
 }){
  const [query,setQuery]=useState(initialQuery),[items,setItems]=useState<ReferenceExercise[]>([]),[selected,setSelected]=useState<ReferenceExercise>();
  const [familyId,setFamilyId]=useState(requiredFamilyId??initialFamily?.id??''),[newName,setNewName]=useState(''),[gymId,setGymId]=useState(''),[preferred,setPreferred]=useState(false);
@@ -18,7 +19,14 @@ export default function ReferenceExercisePicker({initialQuery='',families,gyms,e
   pending.current?.abort();const controller=new AbortController();pending.current=controller;setLoading(true);setError('');setSearched(true);
   try{const result=await searchExerciseReference(term,controller.signal);if(!controller.signal.aborted){setItems(result.items);setOffline(result.offline)}}catch{if(!controller.signal.aborted){setItems([]);setError('Reference search is temporarily unavailable. Your personal exercise library and manual variations still work.')}}finally{if(!controller.signal.aborted)setLoading(false)}
  };
- useEffect(()=>{if(initialQuery.trim().length>=2)void search(initialQuery);return()=>pending.current?.abort()},[]);
+ useEffect(()=>{if(!renderPersonal&&initialQuery.trim().length>=2)void search(initialQuery);return()=>pending.current?.abort()},[]);
+ // Unified picker searches the bundled reference index instantly, without using
+ // the rate-limited online provider for every keystroke. Online search remains
+ // available within the same interface on explicit request.
+ useEffect(()=>{if(!renderPersonal)return;pending.current?.abort();setItems([]);setError('');setSearched(query.trim().length>=2);setOffline(true);setLoading(false);if(query.trim().length<2)return;
+  let current=true;setLoading(true);const timer=setTimeout(()=>{searchExerciseReferenceLocal(query).then(rows=>{if(current)setItems(rows)}).catch(()=>{if(current)setError('Local catalogue unavailable. Try online search.')}).finally(()=>{if(current)setLoading(false)})},150);
+  return()=>{current=false;clearTimeout(timer)};
+ },[query,Boolean(renderPersonal)]);
  function choose(item:ReferenceExercise){
   setSelected(item);setError('');
   const match=eligible.find(f=>normalizeExerciseReference(f.name)===normalizeExerciseReference(item.familyHint??'')||f.aliases.some(a=>normalizeExerciseReference(a)===normalizeExerciseReference(item.familyHint??'')));
@@ -32,7 +40,7 @@ export default function ReferenceExercisePicker({initialQuery='',families,gyms,e
  const save=async()=>{
   if(!selected||saving||(!chosenFamily&&!newName.trim()))return;
   setSaving(true);setError('');
-  try{const result=await importReferenceExercise({reference:selected,family:chosenFamily,newFamilyName:chosenFamily?undefined:newName,gymId:gymId||undefined,preferred});onDone(result.row,result.existing)}
+  try{const result=await importReferenceExercise({reference:selected,family:chosenFamily,newFamilyName:chosenFamily?undefined:newName,gymId:gymId||undefined,preferred});await onDone(result.row,result.existing)}
   catch(e){setError(e instanceof Error?e.message:'Unable to save exercise.')}
   finally{setSaving(false)}
  };
@@ -49,10 +57,15 @@ export default function ReferenceExercisePicker({initialQuery='',families,gyms,e
   <button type="button" className="save-record" disabled={saving||(!familyId&&!newName.trim())||Boolean(duplicate?.archived_at)} onClick={save}><Plus/>{saving?'Saving…':duplicate?'Use existing variation':'Add variation'}</button>
   {duplicate?.archived_at&&<p className="workout-error">Restore the archived exercise from your library first.</p>}
  </section>;
- return <section className="movement-picker"><button type="button" className="movement-back" onClick={onBack}><ArrowLeft/> My movements</button><p className="eyebrow">REFERENCE CATALOGUE</p><h3>Find exercise variations</h3><p className="movement-helper">Search the online Kinetic catalogue. Only selected exercises enter your own library.</p><label className="movement-search"><Search/><input autoFocus value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void search()}}} placeholder="Incline machine, lat pulldown…"/></label><button type="button" className="soft-button" disabled={loading||query.trim().length<2} onClick={()=>void search()}>{loading?'Searching…':'Search catalogue'}</button>
-  {offline&&searched&&!loading&&<p className="movement-helper">Showing licensed local reference index (online results unavailable or no exact match).</p>}
+ return <section className="movement-picker unified-exercise-picker">{!renderPersonal&&<><button type="button" className="movement-back" onClick={onBack}><ArrowLeft/> My movements</button><p className="eyebrow">REFERENCE CATALOGUE</p><h3>Find exercise variations</h3></>}<p className="movement-helper">{renderPersonal?'Search your exercises and the reference catalogue together.':'Search the online Kinetic catalogue. Only selected exercises enter your own library.'}</p><label className="movement-search"><Search/><input autoFocus aria-label="Search exercises" value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void search()}}} placeholder="Incline machine, lat pulldown…"/></label>
+  {renderPersonal?.(query)}
+  {renderPersonal&&<h4>Reference catalogue</h4>}
+  {renderPersonal&&query.trim().length<2&&<p className="movement-helper">Enter at least two characters to find reference exercises.</p>}
+  <button type="button" className="soft-button" disabled={loading||query.trim().length<2} onClick={()=>void search()}>{loading?'Searching…':renderPersonal?'Search online catalogue':'Search catalogue'}</button>
+  {offline&&searched&&!loading&&<p className="movement-helper">Showing licensed local reference index{renderPersonal?'.':' (online results unavailable or no exact match).'}</p>}
   {error&&<p className="workout-error" role="alert">{error}</p>}
-  {!loading&&<div className="movement-family-results">{shownItems.map(item=><button key={item.source+'-'+item.id} type="button" onClick={()=>choose(item)}><b>{item.familyHint??'Choose movement family'} → {item.variation}</b><small>{item.name} · {item.equipment} · {item.muscle}</small></button>)}</div>}
-  {searched&&!loading&&!error&&!shownItems.length&&<p className="ui-empty">No matches. Try a different name or return to your own movements and create a manual variation.</p>}
+  {!loading&&<div className="movement-family-results">{shownItems.map(item=><button key={item.source+'-'+item.id} type="button" disabled={!contextReady} onClick={()=>choose(item)}><span><b>{item.familyHint??'Choose movement family'} → {item.variation}</b><small>{item.name} · {item.equipment} · {item.muscle} · {item.source==='kinetic'?'Kinetic.place':'Free Exercise DB'}</small></span></button>)}</div>}
+  {searched&&!loading&&!error&&!shownItems.length&&<p className="ui-empty">No reference matches. Try a different name or create a manual variation.</p>}
+  {onManual&&<button type="button" className="soft-button" onClick={()=>onManual(query)}><Plus/> Create manual variation</button>}
  </section>;
 }

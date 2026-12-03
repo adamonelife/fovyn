@@ -11,6 +11,10 @@ export const normalizeExerciseReference = (value:string) => value.toLowerCase().
   .replace(/\b(?:db|dbs)\b/g,'dumbbell').replace(/\bbb\b/g,'barbell')
   .replace(/\binc\b/g,'incline').replace(/\bpr\b/g,'press')
   .replace(/\bpull up\b/g,'pullup').replace(/[^a-z0-9]+/g,' ').trim().replace(/\s+/g,' ');
+export function matchesPersonalExerciseSearch(query:string, fields:(string|null|undefined)[]){
+ const hay=normalizeExerciseReference(fields.filter(Boolean).join(' '));
+ return normalizeExerciseReference(query).split(' ').filter(Boolean).every(term=>hay.includes(term));
+}
 const muscleMap:Record<string,string> = {abdominals:'core',abductors:'glutes',adductors:'quadriceps',lats:'back','middle back':'back','lower back':'back','middle-back':'back','lower-back':'back',traps:'back',neck:'other'};
 const validMuscles=['chest','back','shoulders','biceps','triceps','forearms','quadriceps','hamstrings','glutes','calves','core','full_body','cardio','other'];
 export function normalizeReferenceMuscle(value:string,category=''){const key=String(value||'').toLowerCase();return category==='cardio'?'cardio':muscleMap[key]??(validMuscles.includes(key)?key:'other')}
@@ -93,6 +97,12 @@ export function rankReference(items:ReferenceExercise[],query:string){
 }
 const cache=new Map<string,{at:number;items:ReferenceExercise[]}>();
 let localPromise:Promise<ReferenceExercise[]>|undefined;
+export async function searchExerciseReferenceLocal(query:string):Promise<ReferenceExercise[]>{
+ const q=normalizeExerciseReference(query).slice(0,100);
+ if(q.length<2)return [];
+ localPromise??=fetch('/reference/exercises-v2.json',{credentials:'same-origin'}).then(r=>{if(!r.ok)throw new Error('Reference catalogue unavailable.');return r.json()}).then(decodeLocal).catch(e=>{localPromise=undefined;throw e});
+ return rankReference(await localPromise,q);
+}
 export async function searchExerciseReference(query:string,signal?:AbortSignal):Promise<{items:ReferenceExercise[];offline:boolean}>{
  const q=normalizeExerciseReference(query).slice(0,100);
  if(q.length<2)return {items:[],offline:false};
@@ -110,8 +120,7 @@ export async function searchExerciseReference(query:string,signal?:AbortSignal):
    if(items.length){if(cache.size>=60)cache.delete(cache.keys().next().value!);cache.set(q,{at:Date.now(),items});return {items,offline:false}}
   }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
  }catch(error){if(signal?.aborted)throw error;}
- localPromise??=fetch('/reference/exercises-v2.json',{credentials:'same-origin'}).then(r=>{if(!r.ok)throw new Error('Reference catalogue unavailable.');return r.json()}).then(decodeLocal).catch(e=>{localPromise=undefined;throw e});
- const items=rankReference(await localPromise,q);return {items,offline:true};
+ const items=await searchExerciseReferenceLocal(q);return {items,offline:true};
 }
 export function sameReferenceVariation(reference:ReferenceExercise,profile:{name:string;variation_label?:string|null;equipment?:string|null;unilateral?:boolean;aliases?:string[];exercise_key?:string}){
  if(profile.exercise_key===referenceExerciseKey(reference))return true;

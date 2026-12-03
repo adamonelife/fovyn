@@ -5,7 +5,8 @@ import { loadWorkoutWithCache } from "./workoutReadCache";
 import ExerciseLibrary from './ExerciseLibrary';
 import TrainingTemplates from './TrainingTemplates';
 import GymManager from './GymManager';
-import MovementVariationPicker from './MovementVariationPicker';
+import UnifiedExercisePicker from './UnifiedExercisePicker';
+import {normalizeExerciseReference} from './exerciseReference';
 import {loadGymContext,quickCreateExercise,rankExercise,saveGymTemplatePreference,selectGym,type GymProfile,type MovementFamily} from './gymRepository';
 import { formatDisplayLabel } from './displayLabels';
 import { supabase } from "./supabase";
@@ -205,8 +206,6 @@ function Editor({
   const [items, setItems] = useState<Item[]>([]),
     [library, setLibrary] = useState<Exercise[]>([]),
     [families,setFamilies]=useState<MovementFamily[]>([]),
-    [exerciseSearch,setExerciseSearch]=useState(''),
-    [quickAdd,setQuickAdd]=useState(false),
     [quickName,setQuickName]=useState(''),
     [quickFamily,setQuickFamily]=useState(''),
     [quickEquipment,setQuickEquipment]=useState('Machine'),
@@ -644,10 +643,8 @@ function Editor({
                 <X />
               </button>
             </header>
-            <input className="exercise-search" value={exerciseSearch} onChange={e=>setExerciseSearch(e.target.value)} placeholder="Search movement, alias or equipment" autoFocus/>
             {replace!==null&&<label className="save-gym-preference"><input type="checkbox" checked={savePreference} onChange={e=>setSavePreference(e.target.checked)}/> Always use this variation at {gymName??'this gym'}</label>}
-            {library.filter(e=>!exerciseSearch||[e.exerciseName,e.variationLabel,e.familyName,e.equipment,...(e.aliases??[])].join(' ').toLowerCase().includes(exerciseSearch.toLowerCase())).filter(e=>replace===null||!items[replace]?.exercise.movementFamilyId||e.movementFamilyId===items[replace].exercise.movementFamilyId).sort((a,b)=>rankExercise(b,{gymId,familyId:replace===null?undefined:items[replace]?.exercise.movementFamilyId??undefined,query:exerciseSearch})-rankExercise(a,{gymId,familyId:replace===null?undefined:items[replace]?.exercise.movementFamilyId??undefined,query:exerciseSearch})).map(e=><button key={e.exerciseId} onClick={()=>choose(e)}><b>{e.exerciseName}</b><small>{e.gymAvailable?'Available here · ':''}{e.familyName??formatDisplayLabel(e.group)} · {formatDisplayLabel(e.resistanceType??e.equipment??'other')}</small></button>)}
-            {!quickAdd?<button className="quick-add-trigger" onClick={()=>setQuickAdd(true)}><Plus/> Quick add exercise</button>:<MovementVariationPicker initialQuery={exerciseSearch} gymId={gymId} requiredFamilyId={replace===null?undefined:items[replace]?.exercise.movementFamilyId??undefined} onCancel={()=>setQuickAdd(false)} onDone={async row=>{try{const fresh=await loadWorkout(type,variant,true,undefined,gymId);setLibrary(fresh.exercises);const made=fresh.exercises.find(x=>x.profileId===row.id);if(made)choose(made);setQuickAdd(false)}catch(reason){setError(reason instanceof Error?reason.message:'Unable to add exercise')}}}/>} 
+            <UnifiedExercisePicker gymId={gymId} requiredFamilyId={replace===null?undefined:items[replace]?.exercise.movementFamilyId??undefined} onClose={()=>{setAdd(false);setReplace(null)}} renderPersonal={query=>{const terms=normalizeExerciseReference(query).split(' ').filter(Boolean);const results=library.filter(e=>terms.every(term=>normalizeExerciseReference([e.exerciseName,e.variationLabel,e.familyName,e.equipment,...(e.aliases??[])].join(' ')).includes(term))).filter(e=>replace===null||!items[replace]?.exercise.movementFamilyId||e.movementFamilyId===items[replace].exercise.movementFamilyId).sort((a,b)=>rankExercise(b,{gymId,familyId:replace===null?undefined:items[replace]?.exercise.movementFamilyId??undefined,query})-rankExercise(a,{gymId,familyId:replace===null?undefined:items[replace]?.exercise.movementFamilyId??undefined,query}));return <div className="existing-variations"><h4>Personal exercises</h4>{results.slice(0,query?30:12).map(e=><button type="button" key={e.exerciseId} onClick={()=>choose(e)}><span><b>{e.exerciseName}</b><small>{e.gymAvailable?'Available here · ':''}{e.familyName??formatDisplayLabel(e.group)} · {formatDisplayLabel(e.resistanceType??e.equipment??'other')}</small></span></button>)}{!results.length&&<p className="movement-helper">No matching personal exercises.</p>}{results.length>(query?30:12)&&<p className="movement-helper">Refine your search to see more personal exercises.</p>}</div>}} onDone={async row=>{try{const fresh=await loadWorkout(type,variant,true,undefined,gymId);setLibrary(fresh.exercises);const made=fresh.exercises.find(x=>x.profileId===row.id);if(!made)throw new Error('Exercise saved, but could not be loaded into this workout. Try reopening Add Exercise.');choose(made)}catch(reason){setError(reason instanceof Error?reason.message:'Unable to add exercise')}}}/>
           </section>
         </div>
       )}
