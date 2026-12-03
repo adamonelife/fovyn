@@ -1,11 +1,16 @@
 import type { Session } from "@supabase/supabase-js";
-import { useEffect, useState } from "react";
-import { Check, HeartPulse, MoreHorizontal, Plus, Timer, X } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Calculator, Check, HeartPulse, MoreHorizontal, Plus, Timer, Trophy, X } from "lucide-react";
 import { loadWorkoutWithCache } from "./workoutReadCache";
 import ExerciseLibrary from './ExerciseLibrary';
 import TrainingTemplates from './TrainingTemplates';
 import GymManager from './GymManager';
 import UnifiedExercisePicker from './UnifiedExercisePicker';
+import PersonalBests,{E1RMCalculator} from './PersonalBests';
+import {loadStrengthSets} from './strengthRepository';
+import type {StrengthPBEvent,StrengthSet} from './strengthDomain';
+import {liveSetKey,liveWorkoutBests,savedWorkoutBestNames,type LiveStrengthSet} from './liveWorkoutStrength';
+import './workout-strength.css';
 import {normalizeExerciseReference} from './exerciseReference';
 import {loadGymContext,quickCreateExercise,rankExercise,saveGymTemplatePreference,selectGym,type GymProfile,type MovementFamily} from './gymRepository';
 import { formatDisplayLabel } from './displayLabels';
@@ -34,8 +39,8 @@ import {
   queuedWorkouts,
 } from "./trainingOffline";
 type Item = BuiltExercise & {
-  sets: SetPerformance[];
-  sideSets?:{left:SetPerformance[];right:SetPerformance[]};
+  sets: LiveStrengthSet[];
+  sideSets?:{left:LiveStrengthSet[];right:LiveStrengthSet[]};
   rpe: string;
   notes: string;
 };
@@ -46,8 +51,12 @@ const isBodyweight = (exercise: Exercise) =>
 function TrainingPreviousPerformance({last}:{last:LoggedExercise}){
   return <div className="previous"><span>Previous</span><div>{last.sets.map((set,index)=><b key={index}>{set.kg||'—'}×{set.value??'—'}</b>)}</div></div>;
 }
-function TrainingSetRow({exercise,set,index,onChange}:{exercise:Exercise;set:SetPerformance;index:number;onChange:(key:'kg'|'value',value:string)=>void}){
-  return <div className="live-set"><b><span>Set </span>{index+1}</b><input type="number" inputMode="decimal" step="any" min="0" value={set.kg} placeholder={isBodyweight(exercise)?"BW":"kg"} aria-label={`${exercise.exerciseName} set ${index+1} load`} onChange={event=>onChange('kg',event.target.value)}/><input type="number" inputMode="numeric" step="1" min="0" value={set.value??''} aria-label={`${exercise.exerciseName} set ${index+1} ${exercise.trackingType}`} onChange={event=>onChange('value',event.target.value)}/></div>;
+const strengthNumber=(value:number)=>new Intl.NumberFormat(undefined,{maximumFractionDigits:2}).format(value);
+function LivePersonalBest({event}:{event:StrengthPBEvent}){
+  return <details className="live-pb"><summary><Trophy size={14}/> PB if saved <span>· View previous</span></summary><ul>{event.records.map(record=><li key={`${record.type}:${record.reps??''}`}><b>{record.type==='weight'?'Heaviest set':record.type==='e1rm'?'Estimated 1RM':`Best ${record.reps} rep${record.reps===1?'':'s'}`}: {strengthNumber(record.value)} kg</b>{record.previous?<span>Previous: {strengthNumber(record.previous.value)} kg ({strengthNumber(record.previous.set.weightKg??0)} kg × {record.previous.set.reps??'—'})</span>:<span>First recorded best</span>}</li>)}</ul></details>;
+}
+function TrainingSetRow({exercise,set,index,onChange,pb}:{exercise:Exercise;set:SetPerformance;index:number;onChange:(key:'kg'|'value',value:string)=>void;pb?:StrengthPBEvent}){
+  return <><div className="live-set"><b><span>Set </span>{index+1}</b><input type="number" inputMode="decimal" step="any" min="0" value={set.kg} placeholder={isBodyweight(exercise)?"BW":"kg"} aria-label={`${exercise.exerciseName} set ${index+1} load`} onChange={event=>onChange('kg',event.target.value)}/><input type="number" inputMode="numeric" step="1" min="0" value={set.value??''} aria-label={`${exercise.exerciseName} set ${index+1} ${exercise.trackingType}`} onChange={event=>onChange('value',event.target.value)}/></div>{pb&&<LivePersonalBest event={pb}/>}</>;
 }
 function TrainingExerciseActions({first,last,onMove,onReplace,onRemove}:{first:boolean;last:boolean;onMove:(direction:number)=>void;onReplace:()=>void;onRemove:()=>void}){
   return <details className="exercise-action-menu"><summary aria-label="Exercise actions"><MoreHorizontal/></summary><div><button disabled={first} onClick={()=>onMove(-1)}>Move up</button><button disabled={last} onClick={()=>onMove(1)}>Move down</button><button onClick={onReplace}>Replace exercise</button><button className="danger" onClick={onRemove}>Remove exercise</button></div></details>;
@@ -124,6 +133,7 @@ function Start(p: {
       gymName?:string;
     }>(),
     [libraryOpen,setLibraryOpen]=useState(false),
+    [pbOpen,setPbOpen]=useState(false),
     [gymManagerOpen,setGymManagerOpen]=useState(false),
     [gyms,setGyms]=useState<GymProfile[]>([]),
     [gymId,setGymId]=useState(''),
@@ -138,6 +148,7 @@ function Start(p: {
     return () => { active = false; };
   }, []);
   if (choice) return <Editor {...choice} {...p} />;
+  if(pbOpen)return <PersonalBests close={()=>setPbOpen(false)}/>;
   if(libraryOpen)return <ExerciseLibrary close={()=>{setLibraryOpen(false);listTemplates().then(setTemplates)}}/>;
   if(gymManagerOpen)return <GymManager close={()=>{setGymManagerOpen(false);loadGymContext().then(x=>{setGyms(x.gyms);setGymId(x.selectedGymId??x.gyms[0]?.id??'')})}}/>;
   if(templatesOpen)return <TrainingTemplates close={()=>{setTemplatesOpen(false);listTemplates().then(setTemplates)}} onStart={template=>setChoice({type:template.type,variant:template.variant,manual:false,templateId:template.id,templateName:template.name})}/>;
@@ -163,6 +174,7 @@ function Start(p: {
           <Plus /> Manual workout
         </button>
         <button className="manual-workout" onClick={()=>setChoice({type:'Recovery',variant:'Programme',manual:true,gymId,gymName:gyms.find(g=>g.id===gymId)?.name})}><HeartPulse/> Recovery workout</button>
+        <button className="manual-workout" onClick={()=>setPbOpen(true)}><Trophy/> Personal Bests</button>
         <button className="exercise-library-link" onClick={()=>setLibraryOpen(true)}>Exercise Library</button>
         <button className="exercise-library-link" onClick={()=>setTemplatesOpen(true)}>Manage Templates</button>
         <p className="choice-label">SAVED TEMPLATES</p>
@@ -213,6 +225,8 @@ function Editor({
     [savePreference,setSavePreference]=useState(false),
     [rules, setRules] = useState<ExerciseRule[]>([]),
     [logs, setLogs] = useState<LoggedExercise[]>([]),
+    [strengthHistory,setStrengthHistory]=useState<StrengthSet[]>(),
+    [calculatorOpen,setCalculatorOpen]=useState(false),
     [loading, setLoading] = useState(true),
     [error, setError] = useState(""),
     [add, setAdd] = useState(manual),
@@ -251,6 +265,8 @@ function Editor({
       // Invalid legacy preferences should not prevent a workout opening.
     }
     let active = true;
+    // Supplementary analytics must not prevent the logger opening.
+    loadStrengthSets().then(history=>{if(active)setStrengthHistory(history)}).catch(()=>{});
     loadGymContext().then(x=>setFamilies(x.families)).catch(()=>{});
     loadWorkoutWithCache({ type, variant, manual, templateId, gymId }, async () => {
       if (type === 'Recovery') {
@@ -284,6 +300,7 @@ function Editor({
     const id = setInterval(() => setRest((x) => Math.max(0, x - 1)), 1000);
     return () => clearInterval(id);
   }, [rest]);
+  const liveBests=useMemo(()=>strengthHistory?liveWorkoutBests(items,strengthHistory,{date,gymId,gymName}):new Map<string,StrengthPBEvent>(),[items,strengthHistory,date,gymId,gymName]);
   const update = (i: number, n: number, k: "kg" | "value", v: string) =>
     setItems(
       items.map((x, a) =>
@@ -297,12 +314,13 @@ function Editor({
                   : {
                       ...s,
                       [k]: k === "value" ? (v === "" ? null : Number(v)) : v,
+                      edited:true,
                     },
               ),
             },
       ),
     );
-  const updateSide=(i:number,side:'left'|'right',n:number,k:'kg'|'value',v:string)=>setItems(items.map((item,index)=>index!==i||!item.sideSets?item:{...item,sideSets:{...item.sideSets,[side]:item.sideSets[side].map((set,setIndex)=>setIndex!==n?set:{...set,[k]:k==='value'?(v===''?null:Number(v)):v})}}));
+  const updateSide=(i:number,side:'left'|'right',n:number,k:'kg'|'value',v:string)=>setItems(items.map((item,index)=>index!==i||!item.sideSets?item:{...item,sideSets:{...item.sideSets,[side]:item.sideSets[side].map((set,setIndex)=>setIndex!==n?set:{...set,[k]:k==='value'?(v===''?null:Number(v)):v,edited:true})}}));
   const choose = (e: Exercise) => {
     const last = latestForExercise(logs, e.exerciseId);
     const rule = rules.find((r) => r.exerciseId === e.exerciseId) ?? null;
@@ -369,7 +387,7 @@ function Editor({
       exerciseId: x.exercise.exerciseId,
       exerciseName: x.exercise.exerciseName,
       slotName: x.slotName,
-      sets: x.sideSets?[]:x.sets,
+      sets: x.sideSets?[]:x.sets.map(({kg,value})=>({kg,value})),
       rpe: Number(x.rpe) || undefined,
       notes: x.notes,
       originalExerciseId:x.exercise.originalExerciseId,
@@ -392,28 +410,18 @@ function Editor({
             0,
           ),
         0,
-      ),
-      pbs = type==='Recovery'?[]:items
-        .filter(
-          (x) =>
-            x.last &&
-            Math.max(
-              ...x.sets.map((s) => (Number(s.kg) || 0) * (s.value || 0)),
-            ) >
-              Math.max(
-                ...x.last.sets.map((s) => (Number(s.kg) || 0) * (s.value || 0)),
-              ),
-        )
-        .map((x) => x.exercise.exerciseName);
+      );
     try {
       if (!navigator.onLine) throw new TypeError();
-      await saveWorkout(payload());
-      setSummary({ sets, volume, pbs, offline: false });
+      const sessionId=await saveWorkout(payload());
+      setSummary({ sets, volume, pbs:[], offline: false });
+      // Only persisted sets are confirmed records. Analytics failure never retries a save.
+      loadStrengthSets().then(history=>setSummary(current=>current?{...current,pbs:savedWorkoutBestNames(history,sessionId)}:current)).catch(()=>{});
     } catch (e) {
       if (!navigator.onLine || e instanceof TypeError) {
         try {
           await queueWorkout(payload());
-          setSummary({ sets, volume, pbs, offline: true });
+          setSummary({ sets, volume, pbs:[], offline: true });
         } catch (draftError) {
           setError(draftError instanceof Error ? draftError.message : 'Could not preserve this workout on the device.');
         }
@@ -468,9 +476,7 @@ function Editor({
             {templateName??`${type} ${variant}`}
           </h1>
         </div>
-        <button onClick={close}>
-          <X />
-        </button>
+        <div className="workout-header-actions"><button type="button" aria-label="Estimated 1RM calculator" onClick={()=>setCalculatorOpen(true)}><Calculator/><span>1RM</span></button><button type="button" onClick={close} aria-label="Close workout"><X /></button></div>
       </header>
       <section className="workout-session">
         <div className="workout-session-type" role="group" aria-label="Session type">{(['normal','light','rehab']as const).map(value=><button type="button" className={sessionType===value?'active':''} onClick={()=>setSessionType(value)} key={value}>{value[0].toUpperCase()+value.slice(1)}</button>)}</div>
@@ -524,7 +530,7 @@ function Editor({
               <span>Load</span>
               <span>{x.exercise.trackingType}</span>
             </div>
-            {x.sideSets?<div className="recovery-side-sets">{(['left','right'] as const).map(side=><section key={side}><h3>{formatDisplayLabel(side)}</h3>{x.sideSets![side].map((set,index)=><TrainingSetRow exercise={x.exercise} set={set} index={index} key={index} onChange={(key,value)=>updateSide(i,side,index,key,value)}/>)}</section>)}</div>:x.sets.map((set,index)=><TrainingSetRow exercise={x.exercise} set={set} index={index} key={index} onChange={(key,value)=>update(i,index,key,value)}/>)}
+            {x.sideSets?<div className="recovery-side-sets">{(['left','right'] as const).map(side=><section key={side}><h3>{formatDisplayLabel(side)}</h3>{x.sideSets![side].map((set,index)=><TrainingSetRow exercise={x.exercise} set={set} index={index} key={index} pb={liveBests.get(liveSetKey(i,index,side))} onChange={(key,value)=>updateSide(i,side,index,key,value)}/>)}</section>)}</div>:x.sets.map((set,index)=><TrainingSetRow exercise={x.exercise} set={set} index={index} key={index} pb={liveBests.get(liveSetKey(i,index))} onChange={(key,value)=>update(i,index,key,value)}/>)}
             <div className="set-actions">
               <button
                 disabled={x.sets.length <= 1}
@@ -648,6 +654,7 @@ function Editor({
           </section>
         </div>
       )}
+      {calculatorOpen&&<E1RMCalculator onClose={()=>setCalculatorOpen(false)}/>}
     </div>
   );
 }
