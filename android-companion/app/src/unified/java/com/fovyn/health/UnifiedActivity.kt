@@ -4,13 +4,20 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.Typeface
+import android.graphics.drawable.GradientDrawable
 import android.net.Uri
 import android.net.http.SslError
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
 import android.view.Gravity
 import android.view.View
 import android.webkit.CookieManager
 import android.webkit.PermissionRequest
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.SslErrorHandler
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -50,6 +57,12 @@ class UnifiedActivity : ComponentActivity() {
     private var pendingFile: ValueCallback<Array<Uri>>? = null
     private var pendingBarcode: JavaScriptReplyProxy? = null
     private var authReady = false
+    private var webUsable = true
+    private val startupHandler = Handler(Looper.getMainLooper())
+    private var startupEpoch = 0L
+    private var startupPending = false
+    private var startupDeadline = 0L
+    private var lastLaunchState = "not-ready"
     private val cameraPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
         val request = pendingCamera
         pendingCamera = null
@@ -89,21 +102,26 @@ class UnifiedActivity : ComponentActivity() {
             v.setPadding(bars.left, bars.top, bars.right, bars.bottom)
             insets
         }
-        val toolbar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL; setPadding(dp(12), 0, dp(8), 0) }
-        val name = TextView(this).apply { text = "Fovyn"; textSize = 18f; setTextColor(Color.parseColor("#233F32")) }
+        val toolbar = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL; orientation = LinearLayout.HORIZONTAL; setPadding(dp(16), dp(4), dp(12), dp(4)); setBackgroundColor(Color.parseColor("#F7F6F1")) }
+        val name = TextView(this).apply { text = "Fovyn"; textSize = 22f; typeface=Typeface.create("serif",Typeface.NORMAL); setTextColor(Color.parseColor("#173F34")) }
         toolbar.addView(name, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        toolbar.addView(Button(this).apply { text = "Health Connect"; setOnClickListener { openHealthPanel() } }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(48)))
-        root.addView(toolbar)
+        // Fovyn's quiet cream/forest-green visual language; retain a
+        // discoverable native route even when the website cannot initialize.
+        val healthLink=TextView(this).apply{ text="♥  Health";textSize=14f;setTextColor(Color.parseColor("#173F34"));typeface=Typeface.create("sans-serif-medium",Typeface.NORMAL);gravity=Gravity.CENTER;setPadding(dp(16),0,dp(16),0);background=rounded("#E5EBDD","#D5DFD0",22);contentDescription="Open Health Connect status";isClickable=true;isFocusable=true;setOnClickListener{openHealthPanel()} }
+        toolbar.addView(healthLink, LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(44)))
+        root.addView(toolbar,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(54)))
         progress = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100 }
         root.addView(progress, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(3)))
         val container = FrameLayout(this)
         web = WebView(this)
         container.addView(web, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         errorPanel = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(24), dp(20), dp(24), dp(20)); setBackgroundColor(Color.parseColor("#F7F6F1")); visibility = View.GONE }
+        val errorTitle=TextView(this).apply{text="Fovyn couldn’t start";textSize=24f;gravity=Gravity.CENTER;typeface=Typeface.create("serif",Typeface.NORMAL);setTextColor(Color.parseColor("#173F34"));setPadding(0,0,0,dp(12))}
         errorText = TextView(this).apply { gravity = Gravity.CENTER; textSize = 16f; setTextColor(Color.parseColor("#233F32")) }
-        retry = Button(this).apply { text = "Retry"; setOnClickListener { if (authReady) loadHome() else recreate() } }
+        retry = Button(this).apply { text = "Retry Fovyn";isAllCaps=false;setTextColor(Color.WHITE);background=rounded("#173F34","#173F34",14);setOnClickListener { if (authReady) loadHome() else recreate() } }
+        errorPanel.addView(errorTitle)
         errorPanel.addView(errorText)
-        errorPanel.addView(retry)
+        errorPanel.addView(retry,LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT,dp(48)).apply{topMargin=dp(20)})
         container.addView(errorPanel, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
         root.addView(container, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         setContentView(root)
@@ -117,7 +135,7 @@ class UnifiedActivity : ComponentActivity() {
         } else showError("Secure sign-in requires an up-to-date Android System WebView. Update it, then retry. The browser version and existing companion remain available.")
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (web.canGoBack() && UnifiedOriginPolicy.isTrusted(web.copyBackForwardList().let { if (it.currentIndex > 0) it.getItemAtIndex(it.currentIndex - 1).url else null })) web.goBack()
+                if (webUsable&&web.canGoBack() && UnifiedOriginPolicy.isTrusted(web.copyBackForwardList().let { if (it.currentIndex > 0) it.getItemAtIndex(it.currentIndex - 1).url else null })) web.goBack()
                 // Fovyn is a single-page application; its own Back/Close buttons
                 // manage workouts and sheets. At the root preserve unsaved UI
                 // state by moving the task to background rather than destroying it.
@@ -130,7 +148,7 @@ class UnifiedActivity : ComponentActivity() {
         WebView.setWebContentsDebuggingEnabled(false)
         web.settings.apply {
             javaScriptEnabled = true
-            userAgentString = "$userAgentString FovynUnified/2.2"
+            userAgentString = "$userAgentString FovynUnified/2.2.1"
             domStorageEnabled = true
             allowFileAccess = false
             allowContentAccess = false
@@ -163,7 +181,14 @@ class UnifiedActivity : ComponentActivity() {
                 if (!UnifiedOriginPolicy.isTrusted(url)) {
                     view.stopLoading()
                     showError("This address is not the trusted Fovyn site. Open Fovyn again to continue.")
-                } else { errorPanel.visibility = View.GONE; progress.visibility = View.VISIBLE }
+                } else {
+                    if(!startupPending&&errorPanel.visibility!=View.VISIBLE)beginStartup()
+                    if(startupPending){errorPanel.visibility = View.GONE; progress.visibility = View.VISIBLE}
+                }
+            }
+            override fun onPageFinished(view:WebView,url:String?){
+                super.onPageFinished(view,url)
+                if(startupPending&&UnifiedOriginPolicy.isTrusted(url)){Log.i("FovynStartup","Trusted page loaded; waiting for auth/UI readiness");checkStartup(startupEpoch)}
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                 if (request.isForMainFrame) showError("Fovyn could not load. Check your connection and retry.")
@@ -174,6 +199,12 @@ class UnifiedActivity : ComponentActivity() {
             override fun onReceivedSslError(view: WebView, handler: SslErrorHandler, error: SslError) {
                 handler.cancel()
                 if (error.url == view.url) showError("Fovyn could not establish a secure connection. Check your network and retry.")
+            }
+            override fun onRenderProcessGone(view:WebView,detail:RenderProcessGoneDetail):Boolean{
+                runCatching{authBridge?.close()};authBridge=null;authReady=false;webUsable=false
+                (view.parent as? android.view.ViewGroup)?.removeView(view);view.destroy()
+                showError("Android WebView stopped. Retry Fovyn to open a new secure session.")
+                return true
             }
         }
         web.webChromeClient = object : WebChromeClient() {
@@ -219,17 +250,51 @@ class UnifiedActivity : ComponentActivity() {
         if (action != null) intent.data = Uri.parse("fovyn-health://$action")
         startActivity(intent)
     }
-    private fun loadHome() { errorPanel.visibility = View.GONE; progress.visibility = View.VISIBLE; web.loadUrl(UnifiedOriginPolicy.ORIGIN + "/") }
-    private fun showError(message: String) { errorText.text = message; progress.visibility = View.GONE; errorPanel.visibility = View.VISIBLE }
+    private fun loadHome() { beginStartup();web.loadUrl(UnifiedOriginPolicy.ORIGIN + "/") }
+    private fun beginStartup(){
+        startupHandler.removeCallbacksAndMessages(null);startupEpoch++;startupPending=true;lastLaunchState="not-ready"
+        startupDeadline=SystemClock.elapsedRealtime()+25_000L
+        errorPanel.visibility=View.GONE;progress.visibility=View.VISIBLE
+        val epoch=startupEpoch
+        Log.i("FovynStartup","Waiting for trusted Fovyn interface")
+        startupHandler.postDelayed({expireStartup(epoch)},25_000L)
+        startupHandler.postDelayed({checkStartup(epoch)},1000L)
+    }
+    private fun checkStartup(epoch:Long){
+        if(!startupPending||epoch!=startupEpoch)return
+        if(SystemClock.elapsedRealtime()>=startupDeadline){expireStartup(epoch);return}
+        if(UnifiedOriginPolicy.isTrusted(web.url)){
+            // Read a fixed status marker only: never read DOM content, tokens
+            // or user data. Recognize the currently deployed legacy form too.
+            web.evaluateJavascript("(function(){var el=document.querySelector('[data-fovyn-launch-state]');if(el)return el.getAttribute('data-fovyn-launch-state');return document.querySelector('.auth-home,.app,.auth-verification')?'ready':'not-ready';})()") { state ->
+                if(!startupPending||epoch!=startupEpoch)return@evaluateJavascript
+                lastLaunchState=when(state){"\"ready\""->"ready";"\"error\""->"error";"\"loading\""->"loading";else->"not-ready"}
+                if(lastLaunchState=="ready"||lastLaunchState=="error"){
+                    Log.i("FovynStartup","Web interface state: $lastLaunchState")
+                    finishStartup();return@evaluateJavascript
+                }
+                startupHandler.postDelayed({checkStartup(epoch)},1000L)
+            }
+        }else startupHandler.postDelayed({checkStartup(epoch)},1000L)
+    }
+    private fun expireStartup(epoch:Long){
+        if(!startupPending||epoch!=startupEpoch)return
+        Log.w("FovynStartup","Startup timed out before usable interface; state=$lastLaunchState")
+        showError("Fovyn did not finish loading or restoring your session. Check your internet connection and retry. Your saved data has not changed.")
+    }
+    private fun finishStartup(){ startupPending=false;startupHandler.removeCallbacksAndMessages(null);progress.visibility=View.GONE }
+    private fun showError(message: String) { finishStartup();errorText.text = message;errorPanel.visibility = View.VISIBLE }
+    private fun rounded(fill:String,stroke:String,radius:Int)=GradientDrawable().apply{setColor(Color.parseColor(fill));setStroke(dp(1),Color.parseColor(stroke));cornerRadius=dp(radius).toFloat()}
     private fun dp(value: Int) = (value * resources.displayMetrics.density).toInt()
-    override fun onResume() { super.onResume(); if (::web.isInitialized) web.onResume() }
-    override fun onPause() { if (::web.isInitialized) web.onPause(); super.onPause() }
+    override fun onResume() { super.onResume(); if (::web.isInitialized&&webUsable) web.onResume();if(startupPending&&SystemClock.elapsedRealtime()>=startupDeadline)expireStartup(startupEpoch) }
+    override fun onPause() { if (::web.isInitialized&&webUsable) web.onPause(); super.onPause() }
     override fun onDestroy() {
+        finishStartup()
         pendingCamera?.deny(); pendingCamera = null
         pendingFile?.onReceiveValue(null); pendingFile = null
         pendingBarcode = null
         authBridge?.close(); authBridge = null
-        if (::web.isInitialized) { if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) WebViewCompat.removeWebMessageListener(web, "FovynNativeBarcode"); web.stopLoading(); web.destroy() }
+        if (::web.isInitialized&&webUsable) { if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) WebViewCompat.removeWebMessageListener(web, "FovynNativeBarcode"); web.stopLoading(); web.destroy() }
         super.onDestroy()
     }
 }

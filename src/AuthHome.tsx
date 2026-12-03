@@ -3,6 +3,7 @@ import {Eye,EyeOff,Leaf,RefreshCw} from 'lucide-react';
 import {supabase} from './supabase';
 import {friendlyAuthErrorKey,generatePassword,passwordIsValid,passwordPolicy,passwordRequirements} from './authValidation';
 import {useTranslation} from 'react-i18next';
+import {withAuthDeadline} from './authStartup';
 
 export default function AuthHome(){
   const{t}=useTranslation();
@@ -19,9 +20,9 @@ export default function AuthHome(){
     event.preventDefault();
     setBusy(true);
     setError('');
-    const{error}=await supabase.auth.signInWithPassword({email:email.trim(),password});
-    if(error)setError(t(friendlyAuthErrorKey(error.message)));
-    setBusy(false);
+    try{const{error}=await withAuthDeadline(supabase.auth.signInWithPassword({email:email.trim(),password}));if(error)setError(t(friendlyAuthErrorKey(error.message)));}
+    catch{setError('Fovyn could not complete sign-in. Check your connection and try again.');}
+    finally{setBusy(false);}
   };
 
   const signUp=async(event:FormEvent)=>{
@@ -37,10 +38,9 @@ export default function AuthHome(){
       return;
     }
     setBusy(true);
-    const{data,error}=await supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:`${location.origin}/auth/callback`}});
-    if(error)setError(t(friendlyAuthErrorKey(error.message)));
-    else if(!data.session)setConfirmation(t('auth.signUp.confirmation',{email:email.trim()}));
-    setBusy(false);
+    try{const{data,error}=await withAuthDeadline(supabase.auth.signUp({email:email.trim(),password,options:{emailRedirectTo:`${location.origin}/auth/callback`}}));if(error)setError(t(friendlyAuthErrorKey(error.message)));else if(!data.session)setConfirmation(t('auth.signUp.confirmation',{email:email.trim()}));}
+    catch{setError('Fovyn could not complete registration. Check your connection and try again.');}
+    finally{setBusy(false);}
   };
 
   const changeMode=(next:'signin'|'signup')=>{
@@ -60,7 +60,7 @@ export default function AuthHome(){
     setError('');
   };
 
-  return <main className="auth-home">
+  return <main className="auth-home" data-fovyn-launch-state="ready">
     <section className="auth-brand">
       <img src="/brand/forbair-mark.png" alt="Fovyn growing F"/>
       <div><span>{t('brand.name')}</span><small>{t('brand.tagline')}</small></div>

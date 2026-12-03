@@ -17,6 +17,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.UUID
 
+internal fun requestLease(request:JSONObject):String? = if(request.isNull("lease"))null else request.optString("lease","").takeIf(String::isNotBlank)
+
 /** Main-frame, exact-origin message channel. Unlike addJavascriptInterface,
  * the platform enforces its allowlist and identifies the sender's frame. */
 class NativeAuthBridge private constructor(private val webView:WebView,private val context:Context){
@@ -24,6 +26,7 @@ class NativeAuthBridge private constructor(private val webView:WebView,private v
     private var pageScope=newPageScope()
     private var pageEpoch=0L
     private var activeLease:String?=null
+    private var activeLeaseRequest:String?=null
     private var closed=false
     private fun newPageScope()=CoroutineScope(SupervisorJob()+Dispatchers.Main.immediate)
 
@@ -33,6 +36,7 @@ class NativeAuthBridge private constructor(private val webView:WebView,private v
         pageScope.cancel()
         activeLease?.let{if(NativeAuthCoordinator.mutex.holdsLock(it))NativeAuthCoordinator.mutex.unlock(it)}
         activeLease=null
+        activeLeaseRequest=null
         pageScope=newPageScope()
     }
     fun close(){
@@ -49,8 +53,9 @@ class NativeAuthBridge private constructor(private val webView:WebView,private v
             val result=JSONObject().put("id",id)
             try{
                 val value=when(request.optString("operation")){
-                    "acquire"->acquire(request.optLong("timeout",-1),epoch)
+                    "acquire"->acquire(request.optLong("timeout",-1),epoch,id)
                     "release"->{release(request.getString("lease"));JSONObject.NULL}
+                    "cancel"->{if(request.optString("target")==activeLeaseRequest)activeLease?.let(::release);JSONObject.NULL}
                     "get"->access(request,epoch){store.webGet(request.getString("key"))?:JSONObject.NULL}
                     "set"->access(request,epoch){store.webSet(request.getString("key"),request.getString("value"));JSONObject.NULL}
                     "remove"->access(request,epoch){store.webRemove(request.getString("key"));JSONObject.NULL}
@@ -70,16 +75,18 @@ class NativeAuthBridge private constructor(private val webView:WebView,private v
     }
 
     private class AcquireTimeout:Exception()
-    private suspend fun acquire(timeout:Long,epoch:Long):String{
+    private suspend fun acquire(timeout:Long,epoch:Long,requestId:String):String{
         val lease=UUID.randomUUID().toString()
         var handedOff=false
         try{
-            val acquired=if(timeout==0L)NativeAuthCoordinator.mutex.tryLock(lease) else withTimeoutOrNull(if(timeout<0)120_000L else timeout.coerceIn(1,120_000)){
+            // Match the web RPC response deadline. A lock waiting behind a
+            // worker must fail visibly, rather than hold startup for minutes.
+            val acquired=if(timeout==0L)NativeAuthCoordinator.mutex.tryLock(lease) else withTimeoutOrNull(if(timeout<0)12_000L else timeout.coerceIn(1,12_000)){
                 NativeAuthCoordinator.mutex.lock(lease);true
             }?:false
             if(!acquired)throw AcquireTimeout()
             if(epoch!=pageEpoch||closed)throw CancellationException()
-            activeLease=lease;handedOff=true
+            activeLease=lease;activeLeaseRequest=requestId;handedOff=true
             return lease
         }finally{
             if(!handedOff&&NativeAuthCoordinator.mutex.holdsLock(lease))NativeAuthCoordinator.mutex.unlock(lease)
@@ -87,12 +94,12 @@ class NativeAuthBridge private constructor(private val webView:WebView,private v
     }
     private fun release(lease:String){
         if(activeLease!=lease||!NativeAuthCoordinator.mutex.holdsLock(lease))throw IllegalStateException()
-        activeLease=null;NativeAuthCoordinator.mutex.unlock(lease)
+        activeLease=null;activeLeaseRequest=null;NativeAuthCoordinator.mutex.unlock(lease)
     }
     private suspend fun access(request:JSONObject,epoch:Long,action:()->Any):Any{
-        val lease=request.optString("lease","")
+        val lease=requestLease(request)
         if(epoch!=pageEpoch||closed)throw CancellationException()
-        if(lease.isNotBlank()){
+        if(lease!=null){
             check(activeLease==lease&&NativeAuthCoordinator.mutex.holdsLock(lease))
             return action()
         }

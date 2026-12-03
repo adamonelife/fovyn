@@ -19,6 +19,7 @@ import {
 import ClimateSettings from "./ClimateSettings";
 import ClearingSettings from "./ClearingSettings";
 import { nativeAuthActive, supabase } from "./supabase";
+import { withAuthDeadline } from "./authStartup";
 import { Button } from "./ui";
 import CurrencySelector from "./CurrencySelector";
 import HealthConnectionPanel from "./HealthConnectionPanel";
@@ -66,11 +67,8 @@ export default function SettingsModule() {
     setError("");
     setNotice("");
     // The staged unified build must not revoke the separately installed companion.
-    const { error: signOutError } = await supabase.auth.signOut(nativeAuthActive?{scope:'local'}:undefined);
-    if (signOutError) {
-      setError("We couldn't log you out. Please try again.");
-      setBusy(false);
-    }
+    try {const {error}=await withAuthDeadline(supabase.auth.signOut(nativeAuthActive?{scope:'local'}:undefined));if(error)throw error}
+    catch {setError("We couldn't log you out. Please try again.");setBusy(false)}
   };
   const grouped = useMemo(
     () =>

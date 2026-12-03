@@ -5,20 +5,34 @@ export type NativeAuthMessagePort={postMessage:(message:string)=>void;onmessage:
 export const nativeStorageKey='fovyn-unified-auth';
 export const nativeUserAgentMarker=/\bFovynUnified\/2\.2\b/;
 const trustedOrigin='https://fovyn-plum.vercel.app';
+export const NATIVE_AUTH_REPLY_TIMEOUT_MS=15_000;
 
-export function createNativeAuthOptions(port:NativeAuthMessagePort){
+export function createNativeAuthOptions(port:NativeAuthMessagePort,replyTimeoutMs=NATIVE_AUTH_REPLY_TIMEOUT_MS){
  let id=0,lease:string|null=null;
- const pending=new Map<string,{resolve:(value:unknown)=>void;reject:(error:Error)=>void}>();
+ const pending=new Map<string,{resolve:(value:unknown)=>void;reject:(error:Error)=>void;timer:ReturnType<typeof setTimeout>}>();
  port.onmessage=event=>{
   let reply:Reply;try{reply=JSON.parse(event.data)}catch{return}
   const waiter=pending.get(reply.id);if(!waiter)return;
   pending.delete(reply.id);
+  clearTimeout(waiter.timer);
   if(reply.ok)waiter.resolve(reply.value??null);
   else {const error=Object.assign(new Error(reply.code==='lock_timeout'?'Fovyn authentication is busy. Please retry.':'Secure Fovyn authentication unavailable'),{isAcquireTimeout:reply.code==='lock_timeout'});waiter.reject(error)}
  };
  const call=(operation:string,fields:Record<string,unknown>={}):Promise<unknown>=>new Promise((resolve,reject)=>{
-  const requestId=String(++id);pending.set(requestId,{resolve,reject});
-  try{port.postMessage(JSON.stringify({id:requestId,operation,lease,...fields}))}catch(error){pending.delete(requestId);reject(error)}
+  const requestId=String(++id);
+  const timer=setTimeout(()=>{
+   pending.delete(requestId);
+   // Release only a lease obtained for this abandoned acquisition. Never
+   // release a worker's lock or a subsequent request's lease.
+   if(operation==='acquire')try{port.postMessage(JSON.stringify({id:String(++id),operation:'cancel',target:requestId}))}catch{/* bridge unavailable */}
+   reject(new Error('Secure Android authentication did not respond. Retry Fovyn.'));
+  },replyTimeoutMs);
+  pending.set(requestId,{resolve,reject,timer});
+  // Android's org.json may coerce explicit JSON null into the literal "null";
+  // omit absent leases and let the receiver validate nullable legacy messages.
+  const request={id:requestId,operation,...(lease?{lease}:{}),...fields};
+  if(request.lease===null)delete request.lease;
+  try{port.postMessage(JSON.stringify(request))}catch(error){pending.delete(requestId);clearTimeout(timer);reject(error)}
  });
  const storage={
   getItem:async(key:string)=>{const value=await call('get',{key});if(value===null||typeof value==='string')return value;throw new Error('Invalid native authentication storage response')},

@@ -43,6 +43,31 @@ describe('unified native authentication adapter',()=>{
   const f=fakePort(),a=createNativeAuthOptions(f.port);f.hold();const fn=vi.fn(async()=>1);
   await expect(a.lock('key',0,fn)).rejects.toMatchObject({isAcquireTimeout:true});expect(fn).not.toHaveBeenCalled();
  });
+ it('omits absent leases so Android JSON cannot interpret null as a real token',async()=>{
+  const f=fakePort(),a=createNativeAuthOptions(f.port);
+  await a.storage.getItem(nativeStorageKey);
+  await a.lock('key',100,async()=>{});
+  expect(f.calls[0]).not.toHaveProperty('lease');
+  expect(f.calls[1]).not.toHaveProperty('lease');
+ });
+ it('times out a dropped native response instead of leaving launch pending forever',async()=>{
+  const calls:any[]=[];
+  const port:NativeAuthMessagePort={onmessage:null,postMessage(raw){calls.push(JSON.parse(raw))}};
+  const a=createNativeAuthOptions(port,10);
+  await expect(a.storage.getItem(nativeStorageKey)).rejects.toThrow('did not respond');
+  await expect(a.lock('key',-1,async()=>{})).rejects.toThrow('did not respond');
+  expect(calls.at(-1)).toMatchObject({operation:'cancel',target:calls[1].id});
+ });
+ it('ignores a late timed-out reply and resolves a subsequent read',async()=>{
+  const calls:any[]=[];
+  const port:NativeAuthMessagePort={onmessage:null,postMessage(raw){calls.push(JSON.parse(raw))}};
+  const a=createNativeAuthOptions(port,10);
+  await expect(a.storage.getItem(nativeStorageKey)).rejects.toThrow('did not respond');
+  const next=a.storage.getItem(nativeStorageKey);
+  port.onmessage?.({data:JSON.stringify({id:calls[0].id,ok:true,value:'stale'})});
+  port.onmessage?.({data:JSON.stringify({id:calls[1].id,ok:true,value:null})});
+  await expect(next).resolves.toBeNull();
+ });
  it('integrates password sign-in, rotating refresh and local logout with actual Supabase client',async()=>{
   const f=fakePort(),a=createNativeAuthOptions(f.port);
   const user={id:'00000000-0000-4000-8000-000000000001',aud:'authenticated',role:'authenticated',email:'test@example.invalid',app_metadata:{},user_metadata:{},created_at:'2026-01-01T00:00:00Z'};

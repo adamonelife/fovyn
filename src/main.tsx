@@ -99,6 +99,7 @@ import AuthVerification from "./AuthVerification";
 import Guidance from "./Guidance";
 import ForestOverview from "./ForestOverview";
 import { nativeAuthActive, supabase } from "./supabase";
+import { withAuthDeadline } from "./authStartup";
 import { loadHealthSettings, requestHealthSync } from "./healthRepository";
 import CyclingDistancePrompt from "./CyclingDistancePrompt";
 import { dataContextEvent, getDataContext, isSuperAdmin, resetDataContext, type DataContext } from "./testMode";
@@ -1770,21 +1771,30 @@ function App() {
   const [search, setSearch] = useState(false);
   const [onboarding, setOnboarding] = useState(false);
   const [session, setSession] = useState<any>();
+  const [startupError,setStartupError] = useState(false);
   const [superAdmin, setSuperAdmin] = useState(false);
   const [dataContext, setDataContextState] = useState<DataContext>(getDataContext());
   useEffect(() => {
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
+    let active=true, restored=false;
+    const publish=(next:any)=>{if(active){restored=true;setStartupError(false);setSession(next)}};
+    // INITIAL_SESSION can be emitted as null after a storage/bridge error.
+    // Use the bounded explicit restoration result as the startup authority.
+    void withAuthDeadline(supabase.auth.getSession()).then(({data,error})=>{
+      if(error)throw error;
+      publish(data.session);
+    }).catch(()=>{if(active&&!restored)setStartupError(true)});
     const contextChanged=(event:Event)=>setDataContextState((event as CustomEvent<DataContext>).detail);
     window.addEventListener(dataContextEvent,contextChanged);
     // The background worker may have refreshed or cleared the same encrypted
     // session while WebView was suspended. Re-read it when returning to Fovyn.
-    const readNativeSession=()=>{if(nativeAuthActive&&document.visibilityState==='visible')void supabase.auth.getSession().then(({data})=>{if(!data.session){resetDataContext();setDataContextState('real');setSuperAdmin(false)}setSession(data.session)})};
+    const readNativeSession=()=>{if(nativeAuthActive&&restored&&document.visibilityState==='visible')void withAuthDeadline(supabase.auth.getSession()).then(({data,error})=>{if(!active)return;if(error)throw error;if(!data.session){resetDataContext();setDataContextState('real');setSuperAdmin(false)}publish(data.session)}).catch(()=>{if(active)console.warn('Fovyn native session recheck unavailable; retained the current UI.')})};
     if(nativeAuthActive){window.addEventListener('focus',readNativeSession);document.addEventListener('visibilitychange',readNativeSession)}
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
+      if(!active||(!restored&&event==='INITIAL_SESSION'))return;
       if(event==='SIGNED_OUT'){resetDataContext();setDataContextState('real');setSuperAdmin(false)}
-      setSession(next);
+      if(restored||event==='SIGNED_IN'||event==='PASSWORD_RECOVERY')publish(next);
     });
-    return () => {data.subscription.unsubscribe();window.removeEventListener(dataContextEvent,contextChanged);window.removeEventListener('focus',readNativeSession);document.removeEventListener('visibilitychange',readNativeSession)};
+    return () => {active=false;data.subscription.unsubscribe();window.removeEventListener(dataContextEvent,contextChanged);window.removeEventListener('focus',readNativeSession);document.removeEventListener('visibilitychange',readNativeSession)};
   }, []);
   useEffect(()=>{if(session)isSuperAdmin().then(setSuperAdmin).catch(()=>setSuperAdmin(false))},[session]);
   useEffect(()=>{
@@ -1804,9 +1814,10 @@ function App() {
   },[session?.user?.id,dataContext]);
   const authResultRoute=location.pathname==='/auth/callback'||location.pathname==='/auth/success';
   const authPreviewSuccess=import.meta.env.DEV&&new URLSearchParams(location.search).get('auth-preview')==='success';
+  if(startupError)return <main className="auth-loading" data-fovyn-launch-state="error"><section className="auth-card auth-startup-card" role="alert"><h1>Fovyn couldn’t restore your session</h1><p>Check your connection and retry. Your saved data has not been changed.</p><button className="soft-button" onClick={()=>location.reload()}>Retry Fovyn</button></section></main>;
   if(authResultRoute)return <AuthVerification session={authPreviewSuccess?{preview:true}:session} continueToFovyn={()=>{history.replaceState({},'', '/');if(!session)location.reload();else setPage('Home')}}/>;
   if (session === undefined)
-    return <div className="auth-loading">Loading Fovyn…</div>;
+    return <div className="auth-loading" data-fovyn-launch-state="loading" role="status">Loading Fovyn…</div>;
   if (!session) return <AuthHome />;
   const finishOnboarding = async () => {
     await completeOnboarding();
@@ -1913,7 +1924,7 @@ function App() {
       <Placeholder page={page} />
     );
   return (
-    <div className="app">
+    <div className="app" data-fovyn-launch-state="ready">
       {import.meta.env.VITE_FOVYN_ENVIRONMENT==='development'&&<div className="development-environment-banner">{import.meta.env.VITE_FOVYN_LOCAL_PREVIEW==='true'?<>LOCAL DISPOSABLE DATABASE · SYNTHETIC ACCOUNTS · Production unchanged <button onClick={()=>supabase.auth.signOut()}>Sign out of local preview</button></>:'DEVELOPMENT · DEV DATA'}</div>}
       {superAdmin&&dataContext==='test'&&<button className="test-mode-banner" onClick={()=>setPage('Account')}>TEST MODE · TEST DATA</button>}
       {dataContext==='real'&&<CyclingDistancePrompt mode="prompt"/>}
