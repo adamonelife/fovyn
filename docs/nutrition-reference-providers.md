@@ -22,3 +22,26 @@ of future provider changes. No density conversions or inferred portion weights.
 Coverage in Indonesia depends on the product's availability in Open Food Facts;
 label-based custom creation and barcode reuse are the fallback. USDA key is
 recommended for normal generic-food usage. No paid service is required.
+
+### Indonesia-first search
+
+Search ranks Open Food Facts entries explicitly tagged as available in Indonesia
+ahead of foreign branded matches. Generic USDA entries are retained, and a small
+set of exact Indonesian generic ingredient names is translated for USDA search
+only. Results retain the original provider identity, food label and nutritional
+basis; a translation does not assert that a local recipe and generic food have
+the same nutritional values. Mixed dishes are not substituted with ingredients.
+
+### FatSecret eligibility gate
+
+FatSecret's [API editions](https://platform.fatsecret.com/api-editions) and
+[storage guidance](https://platform.fatsecret.com/docs/guides/storable-data)
+must be confirmed before live activation. Indonesian localisation requires an
+eligible non-US entitlement; the standard free US catalogue does not provide it.
+Default retention rules do not permit the permanent macro snapshots Fovyn needs.
+Obtain written permission for historical food/serving nutrition and diary
+snapshots, confirm the exact localisation and barcode scopes, fee/quotas,
+attribution requirements and static outbound IP requirements before implementation.
+Do not add a FatSecret secret to browser code or enable provider calls without
+explicit licensing and cost approval. Existing providers remain operational in
+the meantime.
