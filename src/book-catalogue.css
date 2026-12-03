@@ -1,0 +1,14 @@
+.book-catalogue{max-height:90dvh;overflow-y:auto;min-width:0}
+.book-catalogue-search,.book-catalogue-results{display:grid;gap:.75rem;min-width:0}
+.catalogue-result{display:flex;align-items:center;gap:.85rem;text-align:left;width:100%;min-height:64px;padding:10px;background:transparent;border:1px solid currentColor;border-color:color-mix(in srgb,currentColor 18%,transparent);border-radius:12px;color:inherit}
+.catalogue-result>span:nth-child(2){flex:1;min-width:0;overflow-wrap:anywhere}
+.catalogue-result small{display:block;margin-top:4px}
+.catalogue-cover{width:44px;height:64px;object-fit:contain;flex:0 0 44px;border-radius:3px}
+.catalogue-cover-placeholder{display:grid;place-items:center;font-size:24px;background:color-mix(in srgb,currentColor 7%,transparent)}
+.catalogue-selected{display:flex;align-items:center;gap:12px;min-width:0}
+.catalogue-selected>div{min-width:0;overflow-wrap:anywhere}
+.catalogue-selected p,.book-meta{margin:4px 0}
+.book-catalogue select,.book-catalogue input{max-width:100%;min-width:0}
+.book-catalogue button,.book-catalogue summary{min-height:44px}
+.book-duplicate{padding:12px;border-radius:8px;background:color-mix(in srgb,currentColor 8%,transparent)}
+.book-catalogue a{color:inherit;text-decoration:underline}
