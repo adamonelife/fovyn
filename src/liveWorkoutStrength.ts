@@ -1,4 +1,4 @@
-import {getSetPersonalBest,type StrengthSet,type StrengthPBEvent} from './strengthDomain';
+import {buildStrengthAnalytics,type StrengthSet,type StrengthPBEvent} from './strengthDomain';
 import type {Exercise,SetPerformance} from './trainingEngine';
 
 export type LiveStrengthSet=SetPerformance&{edited?:boolean};
@@ -10,6 +10,7 @@ type LiveContext={date:string;gymId?:string;gymName?:string};
 export function liveWorkoutBests(items:LiveExercise[],history:StrengthSet[],context:LiveContext){
   const candidates=new Map<string,StrengthPBEvent>();
   const processed:StrengthSet[]=[];
+  const draftKeys=new Map<string,string>();
   const nextSetNumber=new Map<string,number>();
   const sessionId=`~draft:${context.date}`;
   items.forEach((item,itemIndex)=>{
@@ -29,11 +30,18 @@ export function liveWorkoutBests(items:LiveExercise[],history:StrengthSet[],cont
         familyId:item.exercise.movementFamilyId,familyName:item.exercise.familyName,
         variationLabel:item.exercise.variationLabel,setNumber,side:side==='main'?null:side,
       };
-      const event=getSetPersonalBest(current,[...history,...processed]);
-      if(event)candidates.set(id,event);
+      draftKeys.set(current.id,id);
       processed.push(current);
     });
   });
+  if(!processed.length)return candidates;
+  // Derive qualifying draft and historical results once, for only changed
+  // variations, instead of repeatedly deriving all history on each keystroke.
+  const variations=new Set(processed.map(set=>set.exerciseId));
+  for(const event of buildStrengthAnalytics([...history.filter(set=>variations.has(set.exerciseId)),...processed]).recentPBs){
+    const key=draftKeys.get(event.set.id);
+    if(key!==undefined)candidates.set(key,event);
+  }
   return candidates;
 }
 
@@ -44,10 +52,5 @@ export function liveSetKey(itemIndex:number,setIndex:number,side:'main'|'left'|'
 // A successful save returns the real session ID; only a freshly loaded,
 // persisted record can be called a confirmed PB in the completion summary.
 export function savedWorkoutBestNames(history:StrengthSet[],sessionId:string){
-  const names=new Set<string>();
-  for(const set of history){
-    if(set.sessionId!==sessionId)continue;
-    if(getSetPersonalBest(set,history.filter(other=>other.id!==set.id)))names.add(set.exerciseName);
-  }
-  return [...names];
+  return [...new Set(buildStrengthAnalytics(history).recentPBs.filter(event=>event.set.sessionId===sessionId).map(event=>event.set.exerciseName))];
 }
