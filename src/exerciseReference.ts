@@ -5,7 +5,7 @@ export type ReferenceExercise = {
   familyHint: string|null; unilateral:boolean; variation:string; instructions:string[];
   sourceUrl:string; license:'MIT'|'Unlicense';
 };
-export const normalizeExerciseReference = (value:string) => value.toLowerCase()
+export const normalizeExerciseReference = (value:string) => value.toLowerCase().replace(/[^a-z0-9]+/g,' ')
   .replace(/\b(?:1h|1 hand|one hand|one arm|single hand)\b/g,'single arm')
   .replace(/\b(?:2h|2 hand|two hand)\b/g,'two arm')
   .replace(/\b(?:db|dbs)\b/g,'dumbbell').replace(/\bbb\b/g,'barbell')
@@ -20,7 +20,7 @@ export function referenceFamilyHint(name:string):string|null {
  if(/\bdecline\b/.test(n)&&/\bpress\b/.test(n))return 'Decline Chest Press';
  if(/\b(?:bench press|chest press)\b/.test(n))return 'Flat Chest Press';
  if(/\b(?:shoulder press|military press|overhead press|arnold press)\b/.test(n))return 'Shoulder Press';
- if(/\b(?:chest fly|pec deck|flyes|flies)\b/.test(n))return 'Chest Fly';
+ if(/\b(?:chest fly|pec deck|flyes|flies)\b/.test(n)&&!/\b(?:reverse|rear delt)\b/.test(n))return 'Chest Fly';
  if(/\b(?:lat pulldown|lat pull down)\b/.test(n))return 'Lat Pulldown';
  if(/\b(?:seated row|cable row|machine row)\b/.test(n))return 'Seated Row';
  if(/\b(?:lateral raise|side raise)\b/.test(n))return 'Lateral Raise';
@@ -53,7 +53,7 @@ export function referenceEquipment(name:string,equipment:string):string {
  if(/\b(?:band|bands)\b/.test(n))return 'Bands';
  return equipment.trim()||'Unspecified';
 }
-const plainPress=(name:string)=>!normalizeExerciseReference(name).match(/\b(?:close grip|wide grip|reverse grip|neutral grip|alternating|isometric|paused|floor|standing|palms|tempo|isolation|twist|guillotine|around|safety|hammer)\b/);
+const plainPress=(name:string)=>!normalizeExerciseReference(name).match(/\b(?:close grip|wide grip|medium grip|reverse grip|neutral grip|alternating|isometric|paused|floor|standing|palms|tempo|isolation|twist|guillotine|around|safety|hammer)\b/);
 export function referenceVariation(name:string,equipment:string,family:string|null,unilateral:boolean){
  if(family&&/Chest Press$/.test(family)&&plainPress(name)){
   if(equipment==='Machine')return unilateral?'Machine — Single-Arm':'Machine — Two-Arm';
@@ -111,7 +111,7 @@ export async function searchExerciseReference(query:string,signal?:AbortSignal):
   }finally{clearTimeout(timer);signal?.removeEventListener('abort',cancel)}
  }catch(error){if(signal?.aborted)throw error;}
  localPromise??=fetch('/reference/exercises-v2.json',{credentials:'same-origin'}).then(r=>{if(!r.ok)throw new Error('Reference catalogue unavailable.');return r.json()}).then(decodeLocal).catch(e=>{localPromise=undefined;throw e});
- return {items:rankReference(await localPromise,q),offline:true};
+ const items=rankReference(await localPromise,q);return {items,offline:true};
 }
 export function sameReferenceVariation(reference:ReferenceExercise,profile:{name:string;variation_label?:string|null;equipment?:string|null;unilateral?:boolean;aliases?:string[];exercise_key?:string}){
  if(profile.exercise_key===referenceExerciseKey(reference))return true;
