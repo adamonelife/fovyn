@@ -22,9 +22,11 @@ export default function ReferenceExercisePicker({initialQuery='',families,gyms,e
  function choose(item:ReferenceExercise){
   setSelected(item);setError('');
   const match=eligible.find(f=>normalizeExerciseReference(f.name)===normalizeExerciseReference(item.familyHint??'')||f.aliases.some(a=>normalizeExerciseReference(a)===normalizeExerciseReference(item.familyHint??'')));
-  setFamilyId(requiredFamilyId??initialFamily?.id??match?.id??'');
+  setFamilyId(requiredFamilyId??match?.id??(item.familyHint?undefined:initialFamily?.id)??'');
   setNewName(item.familyHint??'');
  }
+ const requiredFamily=families.find(f=>f.id===requiredFamilyId);
+ const shownItems=requiredFamily?items.filter(item=>item.familyHint&&[requiredFamily.name,...requiredFamily.aliases].some(n=>normalizeExerciseReference(n)===normalizeExerciseReference(item.familyHint??''))):items;
  const chosenFamily=families.find(f=>f.id===familyId);
  const duplicate=selected&&chosenFamily?exercises.find(e=>e.movement_family_id===chosenFamily.id&&sameReferenceVariation(selected,e)):undefined;
  const save=async()=>{
@@ -50,7 +52,7 @@ export default function ReferenceExercisePicker({initialQuery='',families,gyms,e
  return <section className="movement-picker"><button type="button" className="movement-back" onClick={onBack}><ArrowLeft/> My movements</button><p className="eyebrow">REFERENCE CATALOGUE</p><h3>Find exercise variations</h3><p className="movement-helper">Search the online Kinetic catalogue. Only selected exercises enter your own library.</p><label className="movement-search"><Search/><input autoFocus value={query} onChange={e=>setQuery(e.target.value)} onKeyDown={e=>{if(e.key==='Enter'){e.preventDefault();void search()}}} placeholder="Incline machine, lat pulldown…"/></label><button type="button" className="soft-button" disabled={loading||query.trim().length<2} onClick={()=>void search()}>{loading?'Searching…':'Search catalogue'}</button>
   {offline&&searched&&!loading&&<p className="movement-helper">Showing licensed local reference index (online results unavailable or no exact match).</p>}
   {error&&<p className="workout-error" role="alert">{error}</p>}
-  {!loading&&<div className="movement-family-results">{items.map(item=><button key={item.source+'-'+item.id} type="button" onClick={()=>choose(item)}><b>{item.familyHint??'Choose movement family'} → {item.variation}</b><small>{item.name} · {item.equipment} · {item.muscle}</small></button>)}</div>}
-  {searched&&!loading&&!error&&!items.length&&<p className="ui-empty">No matches. Try a different name or return to your own movements and create a manual variation.</p>}
+  {!loading&&<div className="movement-family-results">{shownItems.map(item=><button key={item.source+'-'+item.id} type="button" onClick={()=>choose(item)}><b>{item.familyHint??'Choose movement family'} → {item.variation}</b><small>{item.name} · {item.equipment} · {item.muscle}</small></button>)}</div>}
+  {searched&&!loading&&!error&&!shownItems.length&&<p className="ui-empty">No matches. Try a different name or return to your own movements and create a manual variation.</p>}
  </section>;
 }
