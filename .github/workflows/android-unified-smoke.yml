@@ -52,6 +52,21 @@ jobs:
         if: env.BASELINE != 'true'
         with:
           gradle-version: 8.11.1
+      - uses: actions/setup-node@v4
+        if: env.BASELINE != 'true'
+        with:
+          node-version: 22
+      - name: Bundle exact candidate web code against isolated runtime fixtures
+        if: env.BASELINE != 'true'
+        env:
+          VITE_FOVYN_ENVIRONMENT: development
+          VITE_SUPABASE_URL: https://runtime.invalid
+          VITE_SUPABASE_PUBLISHABLE_KEY: sb_publishable_runtime_fixture_only
+          VITE_APP_VERSION: 2.2.2-runtime-fixture
+        run: |
+          npm ci
+          npm run build
+          python3 scripts/android-runtime-fixture.py
       - name: Get published V2.2.1 APK for failure reproduction
         if: env.BASELINE == 'true'
         env:
