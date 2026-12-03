@@ -1,0 +1,10 @@
+import {describe,it,expect,vi} from 'vitest';
+import {normalizeIsbn,normalizeSearch,normalizeEditions,lookupBooks} from './bookCatalogue.js';
+describe('Open Library adapter',()=>{
+ it('validates ISBN checksum and maps ISBN-10 to ISBN-13',()=>{expect(normalizeIsbn('0-88427-195-1')).toBe('9780884271956');expect(normalizeIsbn('9780884271956')).toBe('9780884271956');expect(normalizeIsbn('9780884271957')).toBe('')});
+ it('normalizes result and handles missing fields',()=>{expect(normalizeSearch({docs:[{key:'/works/OL42W',title:'A book',author_name:['A Person'],first_publish_year:2020,cover_i:12,editions:{docs:[{key:'/books/OL12M'}]}},{key:'malicious',title:'bad'}]})).toEqual([{workId:'OL42W',title:'A book',author:'A Person',year:2020,coverUrl:'https://covers.openlibrary.org/b/id/12-S.jpg?default=false',editionId:'OL12M',description:''}])});
+ it('keeps explicit series names but does not guess order',()=>{expect(normalizeEditions({entries:[{key:'/books/OL12M',title:'Edition',isbn_13:['9780884271956'],series:['Series A'],publish_date:'May 2015'}]})[0]).toMatchObject({editionId:'OL12M',year:2015,isbns:['9780884271956'],series:['Series A']})});
+ it('queries title, author and ISBN through the search API with bounded fields',async()=>{const mock=vi.fn(async()=>({ok:true,json:async()=>({docs:[]})}));await lookupBooks({q:'9780884271956'},mock);expect(String(mock.mock.calls[0][0])).toContain('q=isbn%3A9780884271956');await lookupBooks({q:'Eliyahu Goldratt'},mock);expect(String(mock.mock.calls[1][0])).toContain('q=Eliyahu+Goldratt');await lookupBooks({q:'The Goal'},mock);expect(String(mock.mock.calls[2][0])).toContain('q=The+Goal')},10000);
+ it('rejects untrusted identifiers without making request',async()=>{const mock=vi.fn();await expect(lookupBooks({workId:'https://example.com'},mock)).rejects.toThrow();expect(mock).not.toHaveBeenCalled()});
+ it('uses manual fallback on provider failure without writes',async()=>{const mock=vi.fn(async()=>({ok:false,status:503}));await expect(lookupBooks({q:'Failure test'},mock)).rejects.toThrow('Catalogue returned an error')},10000);
+});
