@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, existsSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
-const migration='supabase/migrations/20261203040100_nutrition_catalogue_metadata.sql';
+const migration='supabase/migrations/20261203044907_nutrition_catalogue_metadata.sql';
 describe.skipIf(!process.env.FOVYN_PGLITE_MODULE_PATH || !existsSync(migration))('nutrition catalogue additive migration', () => {
   it('preserves old data and RLS, rejects duplicate active identifiers per owner/context, preserves entry snapshots', async () => {
     const { PGlite } = await import(pathToFileURL(process.env.FOVYN_PGLITE_MODULE_PATH!).href);
