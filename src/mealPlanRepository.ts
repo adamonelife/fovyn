@@ -1,6 +1,6 @@
 import {supabase} from './supabase';
 import {goalOwner} from './goalsRepository';
-import {compressNutritionImage} from './mealPhoto';
+import {compressNutritionImage} from './mealPhotoDomain';
 export type Slot='lunch'|'dinner';
 export type MealDraft={meal_date:string;meal_type:Slot|'';name:string;calories:number|null;protein_g:number|null;carbs_g:number|null;fat_g:number|null;portion:string;warning:string};
 export type PlannedMeal=Omit<MealDraft,'meal_type'|'warning'|'calories'|'protein_g'|'carbs_g'|'fat_g'>&{id:string;meal_type:Slot;calories:number;protein_g:number;carbs_g:number;fat_g:number;skipped:boolean;eaten:boolean};
