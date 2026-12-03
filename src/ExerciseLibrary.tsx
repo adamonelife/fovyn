@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
-import { Archive, ChevronRight, Dumbbell, Plus, Search, X } from 'lucide-react';
+import { Archive, ChevronRight, Dumbbell, Plus, Search, Trophy, X } from 'lucide-react';
 import { formatDisplayLabel } from './displayLabels';
 import {useTranslation} from 'react-i18next';
 import{captureProductEvent}from'./analyticsRepository';
 import {loadGymContext,type GymProfile} from './gymRepository';
 import MovementVariationPicker from './MovementVariationPicker';
+import PersonalBests from './PersonalBests';
 import { loadExerciseHistory, loadExerciseProfiles, muscleGroups, resistanceTypes, saveExerciseProfile, setExerciseArchived, weightConventions, type ExerciseHistoryItem, type ExerciseProfile, type ExerciseProfileInput } from './exerciseRepository';
 
 const number=(value:string)=>value===''?null:Number(value);
@@ -15,11 +16,13 @@ function Editor({item,close,saved}:{item?:ExerciseProfile;close:()=>void;saved:(
   const{t}=useTranslation();
   const[form,setForm]=useState(base(item)),[weights,setWeights]=useState(form.available_weights.join(', ')),[error,setError]=useState(''),[busy,setBusy]=useState(false);
   const[history,setHistory]=useState<ExerciseHistoryItem[]>([]),[historyError,setHistoryError]=useState('');
+  const[recordsOpen,setRecordsOpen]=useState(false);
   useEffect(()=>{if(item)loadExerciseHistory(item.id).then(setHistory).catch(()=>setHistoryError('Exercise history is unavailable right now.'))},[item]);
   const set=<K extends keyof ExerciseProfileInput>(key:K,value:ExerciseProfileInput[K])=>setForm(current=>({...current,[key]:value}));
   const setPrimary=(value:ExerciseProfileInput['muscle_group'])=>setForm(current=>({...current,muscle_group:value,secondary_muscle_group:current.secondary_muscle_group===value?null:current.secondary_muscle_group}));
   const submit=async(event:FormEvent)=>{event.preventDefault();setBusy(true);setError('');try{const available=weights.split(',').map(value=>value.trim()).filter(Boolean).map(Number);await saveExerciseProfile({...form,available_weights:available},item?.id);void captureProductEvent({eventName:'training_exercise_name_standardised',featureKey:'training',idempotencyKey:`training-name:${item?.id??crypto.randomUUID()}:${Date.now()}`,properties:{action:item?'updated':'created',identity_type:form.canonical_movement_key?'canonical':'custom'}});saved()}catch(reason){setError(reason instanceof Error?reason.message:'Unable to save exercise.')}finally{setBusy(false)}};
-  return <div className="sheet-shade" onMouseDown={close}><form className="exercise-profile-editor" onMouseDown={event=>event.stopPropagation()} onSubmit={submit}><button type="button" className="sheet-close" onClick={close} aria-label="Close Exercise Profile"><X/></button><p className="eyebrow">{item?'EDIT':'ADD'} EXERCISE</p><h2>Exercise Profile</h2><section className="exercise-name-standardisation"><h3>Movement family</h3><p><b>{item?.movement_family_name??'Needs family review'}</b></p><small>The movement describes what you train. This exercise profile stores the independent variation and progression.</small></section><div className="exercise-profile-grid">
+  if(item&&recordsOpen)return <PersonalBests initialExerciseId={item.id} close={()=>setRecordsOpen(false)}/>;
+  return <div className="sheet-shade" onMouseDown={close}><form className="exercise-profile-editor" onMouseDown={event=>event.stopPropagation()} onSubmit={submit}><button type="button" className="sheet-close" onClick={close} aria-label="Close Exercise Profile"><X/></button><p className="eyebrow">{item?'EDIT':'ADD'} EXERCISE</p><h2>Exercise Profile</h2>{item&&<button className="soft-button exercise-profile-pb-link" type="button" onClick={()=>setRecordsOpen(true)}><Trophy size={17}/> Personal bests & progression</button>}<section className="exercise-name-standardisation"><h3>Movement family</h3><p><b>{item?.movement_family_name??'Needs family review'}</b></p><small>The movement describes what you train. This exercise profile stores the independent variation and progression.</small></section><div className="exercise-profile-grid">
     <label className="wide">{t('training.names.alias')}<input value={form.exercise_alias??form.name} onChange={event=>{set('exercise_alias',event.target.value||null);set('name',event.target.value)}} required/><small>{t('training.names.aliasHelp')}</small></label>
     <label>Primary muscle group<select value={form.muscle_group} onChange={event=>setPrimary(event.target.value as ExerciseProfileInput['muscle_group'])}>{muscleGroups.map(value=><option value={value} key={value}>{formatDisplayLabel(value)}</option>)}</select></label>
     <label>Secondary muscle group<select value={form.secondary_muscle_group??''} onChange={event=>set('secondary_muscle_group',(event.target.value||null) as ExerciseProfileInput['secondary_muscle_group'])}><option value="">None</option>{muscleGroups.filter(value=>value!==form.muscle_group).map(value=><option value={value} key={value}>{formatDisplayLabel(value)}</option>)}</select></label>
