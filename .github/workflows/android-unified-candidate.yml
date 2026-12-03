@@ -48,8 +48,10 @@ jobs:
         with:
           gradle-version: 8.11.1
       - name: Set up Android command-line SDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
+        uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
         with:
+          cmdline-tools-version: 14742923 # 20.0, already present on the runner
+          packages: platform-tools # The legacy 'tools' package is no longer served.
           log-accepted-android-sdk-licenses: false
       - name: Ensure Android SDK and validate version
         shell: bash
