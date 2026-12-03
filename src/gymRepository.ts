@@ -1,5 +1,5 @@
 import { supabase } from './supabase';
-import {referenceResistance} from './exerciseReference';
+import {curatedMachineReferences,hasMachineAttributes,machineAttributesMatch,normalizeExerciseReference,referenceEquipment,referenceMachineAttributes,referenceResistance,referenceWeightConvention} from './exerciseReference';
 
 export type GymProfile={id:string;name:string;notes:string;archivedAt:string|null};
 export type MovementFamily={id:string;name:string;primaryMuscleGroup:string;aliases:string[]};
@@ -37,16 +37,31 @@ export async function quickCreateExercise(input:{name:string;familyId:string;equ
 export function exerciseSearchText(e:any){return[e.exerciseName,e.variationLabel,e.familyName,e.equipment,...(e.aliases??[])].filter(Boolean).join(' ').toLowerCase()}
 export function rankExercise(e:any,context:{gymId?:string;familyId?:string;query?:string}){let score=0;if(context.familyId&&e.movementFamilyId===context.familyId)score+=100;if(e.gymAvailable)score+=40;if(e.gymPreferred)score+=20;if(context.query&&exerciseSearchText(e).includes(context.query.toLowerCase()))score+=10;return score}
 
-export type VariationOption={id:string;movementFamilyId:string;key:string;label:string;equipment:string|null;resistanceType:string|null;unilateral:boolean;weightConvention:string|null;sortOrder:number};
+export type VariationOption={id:string;movementFamilyId:string;key:string;label:string;equipment:string|null;resistanceType:string|null;unilateral:boolean;weightConvention:string|null;sortOrder:number;aliases?:string[]};
+export function machineVariationOptions(family:MovementFamily):VariationOption[]{return curatedMachineReferences.filter(item=>normalizeExerciseReference(item.familyHint??'')===normalizeExerciseReference(family.name)).map((item,index)=>({id:item.id,movementFamilyId:family.id,key:item.id,label:item.variation,equipment:item.equipment,resistanceType:referenceResistance(item.equipment),unilateral:item.unilateral,weightConvention:referenceWeightConvention(item.equipment,item.unilateral,item.machineAttributes),sortOrder:100+index,aliases:item.aliases}));}
 export async function loadVariationOptions(familyId:string){const user=await owner();const r=await supabase!.from('training_movement_variation_options').select('*').eq('owner_id',user).eq('movement_family_id',familyId).is('archived_at',null).order('sort_order');fail('Movement variations',r.error);return(r.data??[]).map(x=>({id:x.id,movementFamilyId:x.movement_family_id,key:x.variation_key,label:x.label,equipment:x.equipment,resistanceType:x.resistance_type,unilateral:x.unilateral,weightConvention:x.weight_convention,sortOrder:x.sort_order}) as VariationOption)}
+export function sameMovementVariation(label:string,option:VariationOption|undefined,profile:{name:string;variation_label?:string|null;equipment?:string|null;resistance_type?:string|null;unilateral?:boolean}){
+ const description=[profile.name,profile.variation_label??'',profile.equipment??'',profile.resistance_type==='plate_loaded'?'plate loaded':''].join(' ');
+ const requested=referenceMachineAttributes([label,option?.equipment??'',option?.resistanceType==='plate_loaded'?'plate loaded':''].join(' ')),actual=referenceMachineAttributes(description);
+ if(!machineAttributesMatch(requested,actual))return false;
+ if(option&&Boolean(profile.unilateral)!==option.unilateral)return false;
+ if(normalizeExerciseReference(profile.variation_label??'')===normalizeExerciseReference(label))return true;
+ // Generic legacy equipment matching must never reuse a classified machine.
+ if(hasMachineAttributes(requested))return false;
+ return Boolean(option&&profile.equipment===option.equipment&&normalizeExerciseReference(profile.name).includes(normalizeExerciseReference(label.split(' — ')[0])));
+}
 export async function createMovementVariation(input:{family:MovementFamily;option?:VariationOption;customLabel?:string;gymId?:string;aliases?:string[]}){
  const user=await owner(),label=(input.option?.label??input.customLabel??'').trim();if(!label)throw new Error('Choose or name a variation.');
- const existing=await supabase!.from('training_exercises').select('id,exercise_key,name,variation_label,equipment,unilateral').eq('owner_id',user).eq('movement_family_id',input.family.id).eq('active',true);
+ const existing=await supabase!.from('training_exercises').select('id,exercise_key,name,variation_label,equipment,resistance_type,unilateral').eq('owner_id',user).eq('movement_family_id',input.family.id).eq('active',true);
  fail('Existing variations',existing.error);
- const match=(existing.data??[]).find(x=>(x.variation_label??'').toLowerCase()===label.toLowerCase()||Boolean(input.option&&x.equipment===input.option.equipment&&Boolean(x.unilateral)===input.option.unilateral&&(x.name??'').toLowerCase().includes(label.split(' — ')[0].toLowerCase())));
+ const match=(existing.data??[]).find(x=>sameMovementVariation(label,input.option,x));
  if(match){if(input.gymId)await setGymExercise(input.gymId,match.id,true,false);return match}
  const name=label==='Standard'?input.family.name:`${input.family.name} — ${label}`,key='user_'+crypto.randomUUID().replaceAll('-','');
- const aliases=[...(input.aliases??[]),name,`${label} ${input.family.name}`].map(x=>x.trim()).filter(Boolean);
- const r=await supabase!.from('training_exercises').insert({owner_id:user,exercise_key:key,name,exercise_alias:aliases[0]??name,aliases:[...new Set(aliases)],movement_family_id:input.family.id,variation_label:label,movement_family_status:'confirmed',equipment:input.option?.equipment??null,muscle_group:(input.family.primaryMuscleGroup||'other').toLowerCase(),unilateral:input.option?.unilateral??false,resistance_type:input.option?.resistanceType==='free_weight'?referenceResistance(input.option.equipment??''):input.option?.equipment==='Smith Machine'?'smith_machine':input.option?.resistanceType??'other',weight_convention:['total_load','machine_stack'].includes(input.option?.weightConvention??'')?'total_weight':input.option?.weightConvention??'total_weight',source_payload:{source:'movement_first_v110',movement_family:input.family.name,variation:label},active:true,default_sets:3,measurement_type:'Reps',progression_type:'DOUBLE_PROGRESSION',increment_kg:2.5}).select().single();
+ const machine=referenceMachineAttributes(label+' '+(input.option?.equipment??'')+(input.option?.resistanceType==='plate_loaded'?' plate loaded':''));
+ const compatibleAliases=(input.aliases??[]).filter(alias=>{const attributes=referenceMachineAttributes(alias);return !hasMachineAttributes(attributes)||machineAttributesMatch(attributes,machine)});
+ const aliases=[...compatibleAliases,...(input.option?.aliases??[]),name,`${label} ${input.family.name}`].map(x=>x.trim()).filter(Boolean);
+ const equipment=input.option?.equipment??(hasMachineAttributes(machine)?referenceEquipment(label,''):null);
+ const unilateral=input.option?.unilateral??/\b(?:single arm|unilateral)\b/.test(normalizeExerciseReference(label));
+ const r=await supabase!.from('training_exercises').insert({owner_id:user,exercise_key:key,name,exercise_alias:aliases[0]??name,aliases:[...new Set(aliases)],movement_family_id:input.family.id,variation_label:label,movement_family_status:'confirmed',equipment,muscle_group:(input.family.primaryMuscleGroup||'other').toLowerCase(),unilateral,resistance_type:input.option?.resistanceType==='free_weight'?referenceResistance(input.option.equipment??''):input.option?.equipment==='Smith Machine'?'smith_machine':input.option?.resistanceType??referenceResistance(equipment??''),weight_convention:['total_load','machine_stack'].includes(input.option?.weightConvention??'')?'total_weight':input.option?.weightConvention??referenceWeightConvention(equipment??'',unilateral,machine),source_payload:{source:'movement_first_v110',movement_family:input.family.name,variation:label,...(hasMachineAttributes(machine)?{machine_attributes:machine}:{})},active:true,default_sets:3,measurement_type:'Reps',progression_type:'DOUBLE_PROGRESSION',increment_kg:2.5}).select().single();
  fail('Create exercise variation',r.error);if(input.gymId)await setGymExercise(input.gymId,r.data.id,true,false);return r.data;
 }

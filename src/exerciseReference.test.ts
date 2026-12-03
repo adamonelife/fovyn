@@ -1,5 +1,5 @@
 import {describe,it,expect,vi,afterEach} from 'vitest';
-import {decodeKinetic,decodeLocal,normalizeExerciseReference,referenceFamilyHint,referenceResistance,referenceWeightConvention,rankReference,sameReferenceVariation,searchExerciseReference,matchesPersonalExerciseSearch} from './exerciseReference';
+import {curatedMachineReferences,decodeKinetic,decodeLocal,normalizeExerciseReference,referenceExerciseKey,referenceFamilyHint,referenceResistance,referenceWeightConvention,rankReference,sameReferenceVariation,searchExerciseReference,matchesPersonalExerciseSearch} from './exerciseReference';
 import localIndex from '../public/reference/exercises-v2.json';
 const machine={id:'kinetic-fixture-1',name:'One-Arm Machine Incline Chest Press',category:'strength',muscleGroups:[{slug:'chest',type:'primary'}],equipment:[{name:'Machine'}],instructions:['Fixture technique note']};
 describe('V2 exercise provider',()=>{
@@ -52,5 +52,26 @@ describe('V2 exercise provider',()=>{
   const fetcher=vi.fn().mockResolvedValue({ok:true,json:async()=>({data:[machine]})});vi.stubGlobal('fetch',fetcher);
   const result=await searchExerciseReference('single arm incline press');await searchExerciseReference('single arm incline press');
   expect(result.offline).toBe(false);expect(fetcher).toHaveBeenCalledTimes(1);
+ });
+ it.each(['iso-lateral incline press','isolated plate press','plate-loaded incline chest press','Hammer Strength incline press'])('finds a suitable explicitly classified Fovyn option for %s',query=>{
+  const choices=rankReference(curatedMachineReferences,query);
+  expect(choices.some(x=>x.familyHint==='Incline Chest Press'&&x.machineAttributes?.loading==='plate_loaded'&&x.machineAttributes.arms==='independent'&&!x.unilateral)).toBe(true);
+ });
+ it('does not treat independent arms as unilateral, or infer loading from brand alone',()=>{
+  const refs=decodeKinetic({data:[{...machine,id:'iso',name:'Iso-lateral Plate-Loaded Incline Chest Press'},{...machine,id:'stack',name:'Selectorized Incline Chest Press — Linked Arms'},{...machine,id:'brand',name:'Hammer Strength Incline Chest Press'}]});
+  expect(refs[0]).toMatchObject({variation:'Plate-Loaded Machine — Independent Arms — Two-Arm',unilateral:false,machineAttributes:{loading:'plate_loaded',arms:'independent'}});
+  expect(refs[1]).toMatchObject({variation:'Selectorised Machine — Linked Arms — Two-Arm',unilateral:false,machineAttributes:{loading:'selectorised',arms:'linked'}});
+  expect(refs[2].machineAttributes).toEqual({loading:'unspecified',arms:'unspecified'});
+  expect(referenceResistance(refs[0].equipment)).toBe('plate_loaded');
+  expect(referenceWeightConvention(refs[0].equipment,refs[0].unilateral,refs[0].machineAttributes)).toBe('per_side');
+ });
+ it('keeps machine load/arm/execution configurations distinct even when old aliases overlap',()=>{
+  const iso=curatedMachineReferences.find(x=>x.familyHint==='Incline Chest Press'&&x.machineAttributes?.loading==='plate_loaded'&&x.machineAttributes.arms==='independent'&&!x.unilateral)!;
+  const profile=(x:typeof iso)=>({name:x.name,variation_label:x.variation,equipment:x.equipment,unilateral:x.unilateral,aliases:[iso.name]});
+  expect(sameReferenceVariation(iso,profile(iso))).toBe(true);
+  const distinct=curatedMachineReferences.filter(x=>x.familyHint==='Incline Chest Press'&&x.id!==iso.id);
+  expect(distinct.every(x=>!sameReferenceVariation(iso,profile(x)))).toBe(true);
+  expect(sameReferenceVariation(iso,{name:'Incline Chest Press — Machine — Two-Arm',variation_label:'Machine — Two-Arm',equipment:'Machine',unilateral:false,aliases:[iso.name]})).toBe(false);
+  expect(new Set(curatedMachineReferences.map(referenceExerciseKey)).size).toBe(curatedMachineReferences.length);
  });
 });
