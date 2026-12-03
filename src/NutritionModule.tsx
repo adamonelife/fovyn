@@ -764,6 +764,7 @@ export default function NutritionModule({
         )}
       </nav>
       {error && <p className="goal-error">{error}</p>}
+      {data.catalogueAvailable===false&&<p role="status" className="goal-error">Search, barcode lookup and diary logging work. Extended food storage, favourites and recipe ingredients will be available after the database update. Existing saved meals remain available.</p>}
       {view === "plan" && <MealPlan mode="week" selectedDate={selectedDate} onChanged={async()=>setData(await loadNutrition())} onImport={()=>setView("plan")}/>}
       {view === "today" && (
         <>
@@ -863,9 +864,9 @@ export default function NutritionModule({
         <section>
           <button
             className="nutrition-add-item"
-            onClick={() => view==="meals"?setFoodDiscovery({food:newPersonalFood()}):setFoodDiscovery({recipe:true})}
+            onClick={() => data.catalogueAvailable===false?setAdding(view==="meals"?"food":"saved_meal"):view==="meals"?setFoodDiscovery({food:newPersonalFood()}):setFoodDiscovery({recipe:true})}
           >
-            <Plus /> Add {view === "meals" ? "Food" : "Recipe"}
+            <Plus /> Add {view === "meals" ? "Food" : data.catalogueAvailable===false?"Saved Meal":"Recipe"}
           </button>
           <div className="nutrition-library">
             {data.items
@@ -879,8 +880,8 @@ export default function NutritionModule({
                     <h3>{item.name}</h3>
                     <p>{macroLine(item)}{item.basis_amount&&item.basis_unit?` · per ${item.basis_amount} ${item.basis_unit}`:""}</p>
                   </div>
-                  <button aria-label={item.favourite?"Unfavourite":"Favourite"} onClick={()=>{const {id,...input}=item;saveItem({...input,favourite:!item.favourite},id).then(load).catch(e=>setError(e.message));}}><Star size={18} fill={item.favourite?"currentColor":"none"}/></button>
-                  <button onClick={() => item.recipe_components?.length?setFoodDiscovery({recipe:true,recipeItem:item}):item.kind==="food"?setFoodDiscovery({food:fromPersonal(item)}):setEditingItem(item)}>Edit</button>
+                  {data.catalogueAvailable!==false&&<button aria-label={item.favourite?"Unfavourite":"Favourite"} onClick={()=>{const {id,...input}=item;saveItem({...input,favourite:!item.favourite},id).then(load).catch(e=>setError(e.message));}}><Star size={18} fill={item.favourite?"currentColor":"none"}/></button>}
+                  <button onClick={() => data.catalogueAvailable===false?setEditingItem(item):item.recipe_components?.length?setFoodDiscovery({recipe:true,recipeItem:item}):item.kind==="food"?setFoodDiscovery({food:fromPersonal(item)}):setEditingItem(item)}>Edit</button>
                   <button
                     onClick={() =>setFoodDiscovery({food:fromPersonal(item)})}
                   >
@@ -897,7 +898,7 @@ export default function NutritionModule({
       {view === "targets" && <Targets data={data} reload={load} />}{" "}
       {foodDiscovery&&<FoodSearch key={foodDiscovery.food?.barcode||foodDiscovery.food?.personalId||"search"} data={data} selectedDate={selectedDate} initialMeal={foodDiscovery.meal} initialFood={foodDiscovery.food} recipeMode={foodDiscovery.recipe} recipeItem={foodDiscovery.recipeItem} onClose={()=>setFoodDiscovery(undefined)} onSaved={()=>{setFoodDiscovery(undefined);load();}}/>}
       {barcodeOpen&&<BarcodeScanner onClose={()=>setBarcodeOpen(false)} findSaved={barcode=>{const item=data.items.find(i=>i.barcode===barcode);return item?fromPersonal(item):undefined;}} onProduct={product=>{setBarcodeOpen(false);setFoodDiscovery({food:product});}}/>}
-      {photoOpen&&<MealPhoto selectedDate={selectedDate} onClose={()=>setPhotoOpen(false)} onSaved={()=>{setPhotoOpen(false);load();}}/>}
+      {photoOpen&&<MealPhoto selectedDate={selectedDate} catalogueAvailable={data.catalogueAvailable} onClose={()=>setPhotoOpen(false)} onSaved={()=>{setPhotoOpen(false);load();}}/>}
       {(editing || addingEntry) && (
         <EntryEditor
           data={data}

@@ -27,7 +27,8 @@ export default function FoodSearch({data,selectedDate,initialMeal='snack',initia
   const [meal,setMeal]=useState(initialMeal);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const [savePersonal,setSavePersonal]=useState(true);
+  const canPersist=data.catalogueAvailable!==false;
+  const [savePersonal,setSavePersonal]=useState(canPersist);
   const [favorite,setFavorite]=useState(()=>data.items.find(i=>i.id===initialFood?.personalId||i.id===recipeItem?.id)?.favourite??false);
   const [recipe,setRecipe]=useState<Component[]>((recipeItem?.recipe_components??[]) as Component[]);
   const [recipeName,setRecipeName]=useState(recipeItem?.name??'');
@@ -51,12 +52,13 @@ export default function FoodSearch({data,selectedDate,initialMeal='snack',initia
       if(recipeMode){setRecipe(old=>[...old,{food:chosen,amount:Number(amount),portion:actual}]);setFood(undefined);setQuery('');return;}
       const existing=matchingPersonal(data.items,chosen);
       let id=existing?.id??null;
-      if(savePersonal||saveOnly||favorite){
+      if(canPersist&&(savePersonal||saveOnly||favorite)){
         const payload={kind:existing?.kind??'food' as const,name:chosen.name,healthy:existing?.healthy??null,...baseMacros,brand:chosen.brand??null,barcode:chosen.barcode??null,external_id:chosen.externalId??null,catalogue_source:chosen.source,basis_unit:chosen.basisUnit,basis_amount:chosen.basisAmount,serving_amount:chosen.servingAmount??null,serving_label:chosen.servingLabel??null,favourite:favorite};
         // Selecting an existing food does not silently change its nutritional basis.
         if(!existing||changed||favorite!==!!existing.favourite||chosen.source==='custom'||existing.name!==chosen.name||existing.brand!==(chosen.brand??null)||existing.serving_amount!==(chosen.servingAmount??null))id=await saveItem(payload,existing?.id);
       }
-      if(!saveOnly)await saveEntry({sourceItemId:id,entryKind:existing?.kind??'food',name:chosen.name,mealType:meal,customMeal:'',healthy:null,occurredAt:selectedDate+'T12:00:00',notes:`${Number(amount)} ${chosen.basisUnit} · ${sourceLabel(chosen.source)}${chosen.macros.fibre_g===null?' · Fibre not supplied':''}`,goalIds:[],foodSnapshot:{...details(chosen,Number(amount),actual,changed),...(existing?.recipe_components?{recipe:existing.recipe_components}:{})},...actual});
+      if(!canPersist&&saveOnly)throw new Error('Saving extended food records is temporarily unavailable. You can still log to the diary.');
+      if(!saveOnly)await saveEntry({sourceItemId:id,entryKind:existing?.kind??'food',name:chosen.name,mealType:meal,customMeal:'',healthy:null,occurredAt:selectedDate+'T12:00:00',notes:`${Number(amount)} ${chosen.basisUnit} · ${sourceLabel(chosen.source)}${chosen.externalId?' #'+chosen.externalId:''}${chosen.barcode?' · Barcode '+chosen.barcode:''}${chosen.macros.fibre_g===null?' · Fibre not supplied':''}`,goalIds:[],...(canPersist?{foodSnapshot:{...details(chosen,Number(amount),actual,changed),...(existing?.recipe_components?{recipe:existing.recipe_components}:{})}}:{}),...actual});
       onSaved();
     }catch(err){setError(err instanceof Error?err.message:'Unable to save');}finally{locked.current=false;setBusy(false);}
   };
@@ -74,6 +76,7 @@ export default function FoodSearch({data,selectedDate,initialMeal='snack',initia
   return <div className="sheet-shade nutrition-shade" onMouseDown={onClose}><div className="nutrition-editor food-discovery" role="dialog" aria-modal="true" aria-label={recipeMode?'Recipe builder':'Food search'} onMouseDown={e=>e.stopPropagation()}>
     <button type="button" className="sheet-close" aria-label="Close" onClick={()=>{abort.current?.abort();onClose();}}><X/></button>
     <p className="eyebrow">NUTRITION</p><h2>{recipeMode?'Build recipe':food?'Review portion':'Search Food'}</h2>
+    {!canPersist&&<p role="status">Extended food storage is unavailable until the database update. Search and diary logging work; food metadata, barcode reuse, favourites and recipes cannot be saved yet. Source and portion are kept in the diary notes.</p>}
     {recipeMode&&<section className="recipe-list"><label>Recipe name<input value={recipeName} onChange={e=>setRecipeName(e.target.value)} placeholder="Breakfast protein shake"/></label>{recipe.map((i,n)=><div className="food-result" key={n}><div><b>{i.food.name}</b><small>{i.amount} {i.food.basisUnit} · {line(i.portion)}</small></div><button type="button" onClick={()=>setRecipe(old=>old.filter((_,idx)=>idx!==n))}>Remove</button></div>)}{recipe.length>0&&<p>Total: {line(sum(recipe))}</p>}</section>}
     {food&&current?<><button type="button" onClick={()=>setFood(undefined)} className="soft-button">Back to search</button>
       <label>Name<input value={food.name} onChange={e=>setFood({...food,name:e.target.value})}/></label>
@@ -86,8 +89,8 @@ export default function FoodSearch({data,selectedDate,initialMeal='snack',initia
       {food.servingAmount&&<button className="soft-button" onClick={()=>setAmount(String(food.servingAmount))}>Use {food.servingLabel||food.servingAmount+' '+food.basisUnit}</button>}
       {food.source==='custom'&&<div className="nutrition-grid"><label>Default serving amount (optional)<input type="number" min="0.01" step="any" inputMode="decimal" value={food.servingAmount??''} onChange={e=>setFood({...food,servingAmount:e.target.value?Number(e.target.value):undefined})}/></label><label>Serving label (optional)<input value={food.servingLabel??''} onChange={e=>setFood({...food,servingLabel:e.target.value||undefined})} placeholder="1 scoop, 1 bottle"/></label></div>}
       {portion&&<p className="food-portion-total">{line(portion)}</p>}
-      {!recipeMode&&<><label>Meal<select value={meal} onChange={e=>setMeal(e.target.value as EntryInput['mealType'])}>{['breakfast','lunch','dinner','snack','custom'].map(m=><option key={m}>{m}</option>)}</select></label><label className="food-checkbox"><input type="checkbox" checked={savePersonal} onChange={e=>setSavePersonal(e.target.checked)}/>Keep in My Foods</label><label className="food-checkbox"><input type="checkbox" checked={favorite} onChange={e=>setFavorite(e.target.checked)}/>Favourite</label></>}
-      <button className="save-record" disabled={busy||!food.name.trim()} onClick={()=>save()}>{busy?'Saving…':recipeMode?'Add ingredient':'Add to diary'}</button>{!recipeMode&&<button className="soft-button" disabled={busy||!food.name.trim()} onClick={()=>save(true)}>Save food only</button>}
+      {!recipeMode&&<><label>Meal<select value={meal} onChange={e=>setMeal(e.target.value as EntryInput['mealType'])}>{['breakfast','lunch','dinner','snack','custom'].map(m=><option key={m}>{m}</option>)}</select></label>{canPersist&&<><label className="food-checkbox"><input type="checkbox" checked={savePersonal} onChange={e=>setSavePersonal(e.target.checked)}/>Keep in My Foods</label><label className="food-checkbox"><input type="checkbox" checked={favorite} onChange={e=>setFavorite(e.target.checked)}/>Favourite</label></>}</>}
+      <button className="save-record" disabled={busy||!food.name.trim()} onClick={()=>save()}>{busy?'Saving…':recipeMode?'Add ingredient':'Add to diary'}</button>{!recipeMode&&canPersist&&<button className="soft-button" disabled={busy||!food.name.trim()} onClick={()=>save(true)}>Save food only</button>}
     </>:<><form className="food-search-form" onSubmit={search}><input autoFocus placeholder="Food or brand" value={query} onChange={e=>{setQuery(e.target.value);setOnline([]);setWarnings([]);}}/><button className="soft-button" disabled={busy||query.trim().length<2}><Search size={18}/> Search online</button></form>
       <button className="soft-button" onClick={()=>choose(newPersonalFood())}><Plus size={18}/> Create custom food</button>
       {personal.length>0&&<h3>My foods & favourites</h3>}{personal.slice(0,20).map(i=>result(fromPersonal(i),i.id))}
