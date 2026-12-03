@@ -41,13 +41,14 @@ describe.skipIf(!process.env.FOVYN_PGLITE_MODULE_PATH)('Health Connect ingestion
         heart_rate: [],
       };
       const ingest = async (payload: typeof snapshot) => {
-        const result = await db.query<{ ingest: object }>('select health_ingest_sync($1::uuid,$2::jsonb,false) as ingest', [owner, JSON.stringify(payload)]);
-        return (await db.query<{ result: { sync_status: string } }>('select health_finalize_sync($1::uuid,$2::jsonb,false,$3::jsonb) as result',
-          [owner, JSON.stringify(payload), JSON.stringify(result.rows[0].ingest)])).rows[0].result.sync_status;
+        const result = await db.query('select health_ingest_sync($1::uuid,$2::jsonb,false) as ingest', [owner, JSON.stringify(payload)]) as {rows: {ingest: object}[]};
+        const finalized = await db.query('select health_finalize_sync($1::uuid,$2::jsonb,false,$3::jsonb) as result',
+          [owner, JSON.stringify(payload), JSON.stringify(result.rows[0].ingest)]) as {rows: {result: {sync_status: string}}[]};
+        return finalized.rows[0].result.sync_status;
       };
       expect(await ingest(snapshot)).toBe('success');
       expect(await ingest(snapshot)).toBe('no_changes');
-      const original = (await db.query<{ id: string }>('select id from health_exercise_sessions')).rows[0].id;
+      const original = (await db.query('select id from health_exercise_sessions') as {rows: {id: string}[]}).rows[0].id;
       await db.exec(`update health_exercise_sessions set distance_km=5.67,distance_source='manual',distance_manual_updated_at=now(),
         active_duration_minutes=13.08,active_duration_source='manual',active_duration_manual_updated_at=now();`);
 
