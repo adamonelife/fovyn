@@ -21,7 +21,7 @@ Release gates: merge isolated work into Development; run tests/build; review add
 | --- | --- | --- |
 | V2.0 | Reference food, book and exercise catalogues; unified nutrition diary; extended nutrition migration | Deployed |
 | V2.1 | Personal Bests, e1RM and variation-specific strength progression | Deployed |
-| V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | Web released; signed Android candidate published; first Samsung test failed startup/read-only health checks; corrective V2.2.1 in progress |
+| V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | Corrective V2.2.1 signed prerelease published; Samsung acceptance still required |
 | V2.3 | Single-source-of-truth integration | Paused until Android launch and read-only health workflow are usable; not started |
 | V2.4 | UI/UX, navigation and performance overhaul | Agreed following milestone; not started |
 
@@ -32,6 +32,14 @@ Release gates: merge isolated work into Development; run tests/build; review add
 - Android APK SHA-256: `a03eddcd4eb150b19f6bddd3b5efd3fbf80e54a51065fc6b31ac9e71e02398eb`.
 - Web regression: 467 passed, 14 environment-dependent skipped; 10 standalone barcode tests passed. Both companion and unified Android build/test tasks and permanent certificate checks succeeded. No production ingestion or database migration changes.
 - Physical Samsung and emulator runtime verification remain outstanding. Follow [the staged device acceptance checklist](android-unified-v22.md). Install alongside the existing companion; keep unified uploads/background sync disabled. Verify login, navigation, native barcode camera, Health Connect permissions and read-only sync readiness, then obtain Adam's separate approval before a controlled single-writer upload trial or companion retirement.
+
+### V2.2.1 — corrective candidate
+
+- [Signed corrective APK release](https://github.com/adamonelife/fovyn/releases/tag/fovyn-unified-candidate-v2.2.1), package `com.fovyn.app`, version 2.2.1, commit `d6be927a5740c5e88ad96482db0300a9af8271ca`.
+- APK SHA-256: `52067b82d7f27e762324d9181f413a8f75c56a701219565b02f1a10c7b4dd7e8`.
+- Startup deadlines, retry and renderer recovery; read-only per-category health diagnostics; unified upload activation hard-disabled. No database or ingestion changes.
+- 473 regression tests passed, 14 skipped; 10 barcode tests passed; signed build and permanent certificate/update compatibility checks passed ([CI](https://github.com/adamonelife/fovyn/actions/runs/47046649789)). Emulator could not boot ([runtime CI](https://github.com/adamonelife/fovyn/actions/runs/47046649708)); no Android application runtime result was obtained.
+- Mandatory device gate: install over V2.2.0; verify cold/warm startup, login and logout, navigation, barcode camera, permission status and Check Data category results. Keep original companion running and unified uploads disabled. V2.3 remains paused until the launch and read-only workflow pass on Samsung.
 
 ### V2.3 — single-source-of-truth integration (agreed)
 
