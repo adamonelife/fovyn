@@ -51,7 +51,9 @@ class MainActivity:ComponentActivity(){
         if(BuildConfig.UNIFIED_APP){
             // This candidate cannot become an uploader, including after an
             // in-place update of a previously activated unified installation.
-            SyncScheduler.cancel(this)
+            // The policy is the hard upload guard. Cancellation is best effort
+            // so a scheduler/provider problem cannot prevent the screen opening.
+            runCatching{SyncScheduler.cancel(this)}.onFailure{Log.w("FovynHealthCheck","Could not cancel old unified work: ${it.javaClass.simpleName}")}
             setContent{UnifiedHealthScreen(::finish)}
         }else{
             SyncScheduler.schedule(this)
