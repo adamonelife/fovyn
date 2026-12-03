@@ -19,4 +19,8 @@ describe('strength history mapping',()=>{
   expect(row.weightConvention).toBe('bodyweight_assistance');
  });
  it('excludes orphaned sets rather than guessing a session identity',()=>expect(mapStrengthSets([],[],[entry],[set],[],[])).toEqual([]));
+ it('preserves left and right recorded loads separately without doubling',()=>{
+  const rows=mapStrengthSets([session],[{...exercise,weight_convention:'per_side'}],[entry],[],[],[],[{id:'left',session_exercise_id:'se',set_number:1,load_kg:12,reps:8,side:'left'},{id:'right',session_exercise_id:'se',set_number:1,load_kg:14,reps:8,side:'right'}]);
+  expect(rows.map(row=>[row.side,row.weightKg,row.reps])).toEqual([['left',12,8],['right',14,8]]);
+ });
 });
