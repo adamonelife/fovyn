@@ -35,9 +35,13 @@ class FovynApi(private val store:TokenStore){
         if(BuildConfig.UNIFIED_APP&&expectedAccountGeneration==null)throw IOException("Sign in before synchronising")
         val expected=expectedAccountGeneration?:store.accountGeneration()?:throw IOException("Sign in first")
         if(store.accountGeneration()!=expected)throw IOException("Fovyn account changed; sign in again")
+        if(!store.unifiedSyncAllowed())throw IOException("Fovyn health sync is paused")
         var tokens=store.load()?:throw IOException("Sign in first")
         if(tokens.expiresAt<System.currentTimeMillis()+60_000)tokens=refresh(tokens.refreshToken,expected)
-        fun request(token:String)=Request.Builder().url("${BuildConfig.SUPABASE_URL}/functions/v1/health-sync").header("apikey",BuildConfig.SUPABASE_PUBLISHABLE_KEY).header("authorization","Bearer $token").post(snapshot.toJson().toString().toRequestBody(jsonType)).build()
+        fun request(token:String):Request{
+            if(store.accountGeneration()!=expected||!store.unifiedSyncAllowed())throw IOException("Fovyn account changed or health sync is paused")
+            return Request.Builder().url("${BuildConfig.SUPABASE_URL}/functions/v1/health-sync").header("apikey",BuildConfig.SUPABASE_PUBLISHABLE_KEY).header("authorization","Bearer $token").post(snapshot.toJson().toString().toRequestBody(jsonType)).build()
+        }
         var response=client.newCall(request(tokens.accessToken)).execute()
         if(response.code==401){response.close();tokens=refresh(tokens.refreshToken,expected);response=client.newCall(request(tokens.accessToken)).execute()}
         response.use{r->

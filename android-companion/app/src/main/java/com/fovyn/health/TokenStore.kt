@@ -31,6 +31,7 @@ class TokenStore(context:Context){
     }.getOrNull()
     /** Session identity is correlation only; the API independently validates the signed bearer token. */
     fun accountGeneration():String?=load()?.let{NativeSession.identity(it.accessToken)}
+    fun unifiedSyncAllowed():Boolean=!BuildConfig.UNIFIED_APP||SyncActivation(appContext).canSync(this)
     fun webGet(key:String):String?=readEncrypted(storageName(key))
     fun webSet(key:String,value:String){
         check(BuildConfig.UNIFIED_APP)
