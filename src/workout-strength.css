@@ -1,0 +1,9 @@
+.workout-header-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}
+.workout-full>header .workout-header-actions button:first-child{min-height:44px;width:auto;flex:auto;display:flex;gap:5px;align-items:center;border-radius:12px;padding:0 10px;font-weight:700;font-size:12px}
+.workout-full>header .workout-header-actions button:last-child{min-height:44px;width:44px;flex:0 0 44px}
+.live-exercises details.live-pb{margin:0 0 6px;color:#315645;font-size:11px}
+.live-exercises details.live-pb summary{display:flex;align-items:center;gap:5px;font-weight:700;min-height:44px;line-height:1.3;list-style:none}
+.live-pb summary span{font-weight:400;color:var(--muted)}
+.live-pb ul{list-style:none;margin:0 0 6px;padding:8px 10px;background:#e7ede2;border-radius:8px;display:flex;flex-direction:column;gap:6px}
+.live-pb li{display:flex;flex-direction:column;gap:2px;overflow-wrap:anywhere}
+.live-pb li span{color:var(--muted)}
