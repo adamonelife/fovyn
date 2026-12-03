@@ -14,3 +14,40 @@ Baseline: V1.10, commit `82c7480c1d68c99fca020c850a1140d91850f44c`.
 Provider principle: query maintained catalogues on demand; save chosen records and immutable nutrition snapshots. Keep personal records available without external providers. Use licensed local reference metadata only where a reliable live catalogue is impractical.
 
 Release gates: merge isolated work into Development; run tests/build; review additive migrations and test-mode RLS; verify Development and prior Alpha compatibility; release only verified functionality. No paid AI activation without Adam's approval. The shared Supabase backend is not an isolated test environment.
+
+## Release register and non-AI roadmap — 3 December 2026
+
+| Release | Scope | Status / gate |
+| --- | --- | --- |
+| V2.0 | Reference food, book and exercise catalogues; unified nutrition diary; extended nutrition migration | Deployed |
+| V2.1 | Personal Bests, e1RM and variation-specific strength progression | Deployed |
+| V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | Web released; signed Android candidate published; Samsung device acceptance remains open |
+| V2.3 | Single-source-of-truth integration | Agreed next development milestone; not started |
+| V2.4 | UI/UX, navigation and performance overhaul | Agreed following milestone; not started |
+
+### V2.2 — release evidence and remaining device gate
+
+- Production web commit: `f75e53561b09adb9d114f50207b119517e9928fa`.
+- [Signed Android candidate release](https://github.com/adamonelife/fovyn/releases/tag/fovyn-unified-candidate-v2.2.0), package `com.fovyn.app`, version 2.2.0, versionCode 200003; [CI run 47043927040](https://github.com/adamonelife/fovyn/actions/runs/47043927040).
+- Android APK SHA-256: `a03eddcd4eb150b19f6bddd3b5efd3fbf80e54a51065fc6b31ac9e71e02398eb`.
+- Web regression: 467 passed, 14 environment-dependent skipped; 10 standalone barcode tests passed. Both companion and unified Android build/test tasks and permanent certificate checks succeeded. No production ingestion or database migration changes.
+- Physical Samsung and emulator runtime verification remain outstanding. Follow [the staged device acceptance checklist](android-unified-v22.md). Install alongside the existing companion; keep unified uploads/background sync disabled. Verify login, navigation, native barcode camera, Health Connect permissions and read-only sync readiness, then obtain Adam's separate approval before a controlled single-writer upload trial or companion retirement.
+
+### V2.3 — single-source-of-truth integration (agreed)
+
+Unify cross-module data contracts and derived summaries so each real activity or record has one authoritative source, stable identity and explicit provenance. Review Training, Weekly, Health Connect, Nutrition, Recovery, Goals, Reading, Finance and personal activity relationships; ensure summaries reference canonical records rather than creating competing copies. Preserve manual corrections, measured versus estimated values, existing IDs, historical snapshots and user-scoped/Test Mode isolation. Audit duplicate/overlap cases and define acceptance tests before any implementation. Use additive changes only when necessary; do not redesign presentation in this milestone.
+
+Entry gate: V2.2 is published and remaining real-device requirements are documented. This roadmap entry is planning only; V2.3 implementation has not begun.
+
+### V2.4 — UI/UX, navigation and performance overhaul (agreed)
+
+Following the V2.3 canonical-data foundation, review the full mobile-first experience: information architecture, navigation, daily/weekly flows, quick logging, consistent controls, accessible layouts, loading/offline/error states and performance. Preserve the proven Training logger and working module capabilities. Verify Samsung-sized viewports and actual device behaviour, and use measured performance baselines before introducing architectural changes. This is a planned milestone, not started.
+
+### Subsequent non-AI milestones (backlog; sequence and version numbers to confirm)
+
+- Unified Android device acceptance, controlled single-writer health trial, and explicitly approved companion transition; keep the companion available until accepted.
+- Nutrition provider reliability and Indonesian coverage (FatSecret only if acceptable terms, costs, access and snapshot-retention permissions are approved); improve existing provider and manual fallbacks independently.
+- Cross-module reporting, goals and historical accuracy enhancements on the V2.3 canonical integration.
+- Reliability and release hardening: authenticated real-device QA, accessibility, offline/persistence, data preservation, backup/recovery and security regression checks.
+
+Paid AI remains disabled and outside these non-AI milestones until separately approved. Archived Forest/Trees remains reversible and historical records remain protected. No V2.3 or later implementation is authorised by this roadmap update alone.
