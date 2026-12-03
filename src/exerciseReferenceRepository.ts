@@ -28,7 +28,7 @@ export async function importReferenceExercise(input:{reference:ReferenceExercise
   if(match){family={id:match.id,name:match.name,primaryMuscleGroup:match.primary_muscle_group??reference.muscle,aliases:match.aliases??[]}}
   else{
    const made=await supabase.from('training_movement_families').insert({owner_id:owner,name,primary_muscle_group:reference.muscle,aliases:[]}).select('id,name,primary_muscle_group,aliases').single();
-   fail('Create movement family',made.error);family={id:made.data.id,name:made.data.name,primaryMuscleGroup:made.data.primary_muscle_group??reference.muscle,aliases:made.data.aliases??[]};
+   fail('Create movement family',made.error);if(!made.data)throw new Error('Unable to create movement family.');family={id:made.data.id,name:made.data.name,primaryMuscleGroup:made.data.primary_muscle_group??reference.muscle,aliases:made.data.aliases??[]};
   }
  }
  const familyRows=await supabase.from('training_exercises').select('id,exercise_key,name,variation_label,equipment,unilateral,aliases,active,archived_at,source_payload,movement_family_id').eq('owner_id',owner);
