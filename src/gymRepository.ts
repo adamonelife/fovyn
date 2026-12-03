@@ -1,4 +1,5 @@
 import { supabase } from './supabase';
+import {referenceResistance} from './exerciseReference';
 
 export type GymProfile={id:string;name:string;notes:string;archivedAt:string|null};
 export type MovementFamily={id:string;name:string;primaryMuscleGroup:string;aliases:string[]};
@@ -46,6 +47,6 @@ export async function createMovementVariation(input:{family:MovementFamily;optio
  if(match){if(input.gymId)await setGymExercise(input.gymId,match.id,true,false);return match}
  const name=label==='Standard'?input.family.name:`${input.family.name} — ${label}`,key='user_'+crypto.randomUUID().replaceAll('-','');
  const aliases=[...(input.aliases??[]),name,`${label} ${input.family.name}`].map(x=>x.trim()).filter(Boolean);
- const r=await supabase!.from('training_exercises').insert({owner_id:user,exercise_key:key,name,exercise_alias:aliases[0]??name,aliases:[...new Set(aliases)],movement_family_id:input.family.id,variation_label:label,movement_family_status:'confirmed',equipment:input.option?.equipment??null,muscle_group:(input.family.primaryMuscleGroup||'other').toLowerCase(),unilateral:input.option?.unilateral??false,resistance_type:input.option?.resistanceType??'other',weight_convention:input.option?.weightConvention??'total_weight',source_payload:{source:'movement_first_v110',movement_family:input.family.name,variation:label},active:true,default_sets:3,measurement_type:'Reps',progression_type:'DOUBLE_PROGRESSION',increment_kg:2.5}).select().single();
+ const r=await supabase!.from('training_exercises').insert({owner_id:user,exercise_key:key,name,exercise_alias:aliases[0]??name,aliases:[...new Set(aliases)],movement_family_id:input.family.id,variation_label:label,movement_family_status:'confirmed',equipment:input.option?.equipment??null,muscle_group:(input.family.primaryMuscleGroup||'other').toLowerCase(),unilateral:input.option?.unilateral??false,resistance_type:input.option?.resistanceType==='free_weight'?referenceResistance(input.option.equipment??''):input.option?.equipment==='Smith Machine'?'smith_machine':input.option?.resistanceType??'other',weight_convention:['total_load','machine_stack'].includes(input.option?.weightConvention??'')?'total_weight':input.option?.weightConvention??'total_weight',source_payload:{source:'movement_first_v110',movement_family:input.family.name,variation:label},active:true,default_sets:3,measurement_type:'Reps',progression_type:'DOUBLE_PROGRESSION',increment_kg:2.5}).select().single();
  fail('Create exercise variation',r.error);if(input.gymId)await setGymExercise(input.gymId,r.data.id,true,false);return r.data;
 }
