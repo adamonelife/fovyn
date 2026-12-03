@@ -13,13 +13,16 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import kotlinx.coroutines.CancellationException
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 class HealthSyncWorker(appContext:Context,params:WorkerParameters):CoroutineWorker(appContext,params){
     override suspend fun doWork():Result{
         val store=TokenStore(applicationContext)
-        if(store.load()==null)return Result.success()
+        val activation=SyncActivation(applicationContext)
+        if(!activation.canSync(store))return Result.success()
+        val expectedAccount=store.accountGeneration()?:return Result.success()
         if(HealthConnectClient.getSdkStatus(applicationContext)!=HealthConnectClient.SDK_AVAILABLE){
             store.setLastError("Health Connect unavailable")
             return Result.success()
@@ -35,23 +38,27 @@ class HealthSyncWorker(appContext:Context,params:WorkerParameters):CoroutineWork
                 store.setLastError("Background health permission needs attention")
                 return Result.success()
             }
-            val outcome=FovynApi(store).sync(reader.snapshot(store.deviceId,"background"))
+            val snapshot=reader.snapshot(store.deviceId,"background")
+            if(!activation.canSync(store)||store.accountGeneration()!=expectedAccount)return Result.success()
+            val outcome=FovynApi(store).sync(snapshot,expectedAccount)
             Log.i("FovynHealth","Background sync completed: ${outcome.status}")
             Result.success()
+        }catch(e:CancellationException){throw e
         }catch(e:SecurityException){
             Log.w("FovynHealth","Background permission unavailable",e)
-            store.setLastError("Health Connect permission was revoked")
+            if(store.accountGeneration()==expectedAccount)store.setLastError("Health Connect permission was revoked")
             Result.success()
         }catch(e:IOException){
             Log.w("FovynHealth","Background sync will retry",e)
+            if(store.accountGeneration()!=expectedAccount||!activation.canSync(store))return Result.success()
             store.setLastError(e.message?:"Background sync failed")
             if(e.message?.contains("sign",ignoreCase=true)==true||e.message?.contains("token",ignoreCase=true)==true){
-                store.setLastError("Fovyn sign-in expired. Open the companion and sign in again.")
+                store.setLastError(if(BuildConfig.UNIFIED_APP)"Fovyn sign-in expired. Return to Fovyn and sign in again." else "Fovyn sign-in expired. Open the companion and sign in again.")
                 Result.failure()
             }else Result.retry()
         }catch(e:Exception){
             Log.e("FovynHealth","Background sync failed",e)
-            store.setLastError(e.message?:"Background sync failed")
+            if(store.accountGeneration()==expectedAccount)store.setLastError(e.message?:"Background sync failed")
             Result.failure()
         }
     }
@@ -64,6 +71,7 @@ object SyncScheduler{
     private val network=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
     fun schedule(context:Context){
+        if(BuildConfig.UNIFIED_APP&&!SyncActivation(context).canSync(TokenStore(context)))return
         val request=PeriodicWorkRequestBuilder<HealthSyncWorker>(PERIOD_MINUTES,TimeUnit.MINUTES)
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,15,TimeUnit.MINUTES)
@@ -72,10 +80,17 @@ object SyncScheduler{
     }
 
     fun enqueueNow(context:Context){
+        if(BuildConfig.UNIFIED_APP&&!SyncActivation(context).canSync(TokenStore(context)))return
         val request=OneTimeWorkRequestBuilder<HealthSyncWorker>()
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,15,TimeUnit.MINUTES)
             .build()
         WorkManager.getInstance(context).enqueueUniqueWork(IMMEDIATE_NAME,ExistingWorkPolicy.KEEP,request)
+    }
+
+    fun cancel(context:Context){
+        val manager=WorkManager.getInstance(context)
+        manager.cancelUniqueWork(PERIODIC_NAME)
+        manager.cancelUniqueWork(IMMEDIATE_NAME)
     }
 }
