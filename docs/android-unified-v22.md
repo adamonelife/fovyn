@@ -17,3 +17,11 @@ The candidate must not automatically become a second health writer. Initial inst
 7. After successful device verification, explicitly approve retirement or keep the old companion as fallback. No automatic retirement is part of this release.
 
 No paid AI services, new health backend, destructive migration, or redesign of existing modules is required. A signed APK and CI report demonstrate build/signing success, not physical Samsung or Health Connect runtime acceptance.
+
+## V2.2.1 failed Samsung acceptance — 3 December 2026
+
+Adam reported that the app reaches the React error screen, “Fovyn couldn’t restore your session,” but never reaches the login or authenticated home screen. This establishes that the trusted page and its JavaScript rendered; it does not establish network failure, expired credentials, or a specific native storage exception. The previous implementation discarded the error and offered only a reload, so the physical exception cannot be reconstructed from the screenshot alone.
+
+For investigation of this failure, use only application-specific, redacted diagnostic output. On an authorised USB-debugging device with Android platform tools installed, capture cold launch and the observed failure (`adb logcat -v brief -s FovynStartup FovynNativeAuth FovynHealthCheck`). Do not collect authentication request payloads, token values, URLs containing query strings, unrelated logcat output, or health record contents. The existing companion must remain installed and syncing; do not clear app data or enable unified uploads to reproduce this failure.
+
+The corrective candidate must reach a usable login screen or authenticated homepage in Android runtime before promotion. Verify fresh installation, invalid/expired credentials, sign-in recovery without clearing app data, cold/warm reopening, and bounded retry. Verify Health Connect through the authenticated in-app Account or Weekly entry; keep its local read-only checks distinct from the companion's server sync. Real Samsung acceptance and separate approval are still required before any single-writer migration.
