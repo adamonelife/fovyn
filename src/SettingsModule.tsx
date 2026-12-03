@@ -18,7 +18,7 @@ import {
 } from "./settingsRepository";
 import ClimateSettings from "./ClimateSettings";
 import ClearingSettings from "./ClearingSettings";
-import { supabase } from "./supabase";
+import { nativeAuthActive, supabase } from "./supabase";
 import { Button } from "./ui";
 import CurrencySelector from "./CurrencySelector";
 import HealthConnectionPanel from "./HealthConnectionPanel";
@@ -65,7 +65,8 @@ export default function SettingsModule() {
     setBusy(true);
     setError("");
     setNotice("");
-    const { error: signOutError } = await supabase.auth.signOut();
+    // The staged unified build must not revoke the separately installed companion.
+    const { error: signOutError } = await supabase.auth.signOut(nativeAuthActive?{scope:'local'}:undefined);
     if (signOutError) {
       setError("We couldn't log you out. Please try again.");
       setBusy(false);

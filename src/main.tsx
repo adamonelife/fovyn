@@ -98,7 +98,7 @@ import AuthHome from "./AuthHome";
 import AuthVerification from "./AuthVerification";
 import Guidance from "./Guidance";
 import ForestOverview from "./ForestOverview";
-import { supabase } from "./supabase";
+import { nativeAuthActive, supabase } from "./supabase";
 import { loadHealthSettings, requestHealthSync } from "./healthRepository";
 import CyclingDistancePrompt from "./CyclingDistancePrompt";
 import { dataContextEvent, getDataContext, isSuperAdmin, resetDataContext, type DataContext } from "./testMode";
@@ -1776,11 +1776,15 @@ function App() {
     supabase.auth.getSession().then(({ data }) => setSession(data.session));
     const contextChanged=(event:Event)=>setDataContextState((event as CustomEvent<DataContext>).detail);
     window.addEventListener(dataContextEvent,contextChanged);
+    // The background worker may have refreshed or cleared the same encrypted
+    // session while WebView was suspended. Re-read it when returning to Fovyn.
+    const readNativeSession=()=>{if(nativeAuthActive&&document.visibilityState==='visible')void supabase.auth.getSession().then(({data})=>{if(!data.session){resetDataContext();setDataContextState('real');setSuperAdmin(false)}setSession(data.session)})};
+    if(nativeAuthActive){window.addEventListener('focus',readNativeSession);document.addEventListener('visibilitychange',readNativeSession)}
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
       if(event==='SIGNED_OUT'){resetDataContext();setDataContextState('real');setSuperAdmin(false)}
       setSession(next);
     });
-    return () => {data.subscription.unsubscribe();window.removeEventListener(dataContextEvent,contextChanged)};
+    return () => {data.subscription.unsubscribe();window.removeEventListener(dataContextEvent,contextChanged);window.removeEventListener('focus',readNativeSession);document.removeEventListener('visibilitychange',readNativeSession)};
   }, []);
   useEffect(()=>{if(session)isSuperAdmin().then(setSuperAdmin).catch(()=>setSuperAdmin(false))},[session]);
   useEffect(()=>{
