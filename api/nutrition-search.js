@@ -12,6 +12,31 @@ export function normalizeOff(food) {
   const normalized=normaliseOffProduct(food,String(food?.code??''));
   return normalized?.name?normalized:null;
 }
+// Query translations are retrieval aids only, not nutrition substitutions.
+// Avoid translating mixed dishes into generic ingredients with different macros.
+const canonicalQuery=q=>q.trim().toLocaleLowerCase('id-ID').replace(/\s+/g,' ');
+const genericIndonesianQueries={
+  'nasi putih':'white rice cooked','telur':'egg','susu':'milk','tempe':'tempeh','tahu':'tofu',
+  'dada ayam':'chicken breast','beras':'rice uncooked','gandum':'wheat','selai kacang':'peanut butter',
+};
+export const usdaQuery=q=>Object.hasOwn(genericIndonesianQueries,canonicalQuery(q))?genericIndonesianQueries[canonicalQuery(q)]:q;
+export function rankFoods(q,usdaFoods,offProducts) {
+  const query=canonicalQuery(q),translated=canonicalQuery(usdaQuery(q));
+  const match = (food, text) => {
+    const name=canonicalQuery(`${food.name} ${food.brand??''}`);
+    const words=text.split(' ').filter(Boolean);
+    return (name.includes(text)?30:0)+words.filter(w=>name.includes(w)).length*6;
+  };
+  const ranked=[
+    ...usdaFoods.map(raw=>({food:normalizeUsda(raw),local:false})),
+    ...offProducts.map(raw=>({food:normalizeOff(raw),local:Array.isArray(raw?.countries_tags)&&raw.countries_tags.includes('en:indonesia')})),
+  ].filter(item=>item.food);
+  return ranked.map(({food,local},index)=>({food,index,score:
+    (local?100:0)+Math.max(match(food,query),match(food,translated))
+    +(food.source==='usda'&&!food.brand?10:0)
+    +Object.values(food.macros).filter(v=>v!==null).length*2
+  })).sort((a,b)=>b.score-a.score||a.index-b.index).map(item=>item.food);
+}
 const cache=new Map(),pending=new Map();
 const oneMinute=60000;
 let lastOff=0;
@@ -22,7 +47,7 @@ async function getJson(url,headers={}) {
   return r.json();
 }
 async function lookup(q){
-  const warnings=[],foods=[];
+  const warnings=[];
   // Demo key is optional for low-volume initial use. Configure a free FDC key for normal usage.
   const key=process.env.USDA_FDC_API_KEY||'DEMO_KEY';
   const [usda,off]=await Promise.allSettled([
@@ -31,17 +56,17 @@ async function lookup(q){
       usdaRequests=usdaRequests.filter(t=>now-t<windowMs*24);
       if((key==='DEMO_KEY'&&usdaRequests.length>=45)||usdaRequests.filter(t=>now-t<windowMs).length>=(key==='DEMO_KEY'?25:180)||usdaRequests.filter(t=>now-t<oneMinute).length>=8)throw new Error('USDA catalogue temporarily throttled.');
       usdaRequests.push(now);
-      return getJson('https://api.nal.usda.gov/fdc/v1/foods/search?'+new URLSearchParams({api_key:key,query:q,pageSize:'20'}));
+      return getJson('https://api.nal.usda.gov/fdc/v1/foods/search?'+new URLSearchParams({api_key:key,query:usdaQuery(q),pageSize:'20'}));
     })(),
     (async()=>{
       if(Date.now()-lastOff<6500)throw new Error('Packaged-food search temporarily throttled.');
       lastOff=Date.now();
-      return getJson('https://world.openfoodfacts.org/cgi/search.pl?'+new URLSearchParams({search_terms:q,search_simple:'1',action:'process',json:'1',page_size:'15',fields:'code,product_name,product_name_en,generic_name,brands,nutrition,serving_size,serving_quantity,serving_quantity_unit'}),{'User-Agent':'Fovyn/2.0 (https://fovyn-plum.vercel.app)'});
+      return getJson('https://world.openfoodfacts.org/cgi/search.pl?'+new URLSearchParams({search_terms:q,search_simple:'1',action:'process',json:'1',page_size:'25',fields:'code,product_name,product_name_en,generic_name,brands,countries_tags,nutrition,serving_size,serving_quantity,serving_quantity_unit'}),{'User-Agent':'Fovyn/2.0 (https://fovyn-plum.vercel.app)'});
     })()
   ]);
-  if(usda.status==='fulfilled')foods.push(...(usda.value.foods||[]).map(normalizeUsda).filter(Boolean));else warnings.push('USDA catalogue temporarily unavailable.');
-  if(off.status==='fulfilled')foods.push(...(off.value.products||[]).map(normalizeOff).filter(Boolean));else warnings.push('Packaged-food catalogue temporarily unavailable.');
-  return {foods,warnings};
+  if(usda.status!=='fulfilled')warnings.push('USDA catalogue temporarily unavailable.');
+  if(off.status!=='fulfilled')warnings.push('Packaged-food catalogue temporarily unavailable.');
+  return {foods:rankFoods(q,usda.status==='fulfilled'&&Array.isArray(usda.value.foods)?usda.value.foods:[],off.status==='fulfilled'&&Array.isArray(off.value.products)?off.value.products:[]),warnings};
 }
 export default async function handler(req,res){
   res.setHeader('Cache-Control','private, no-store');
