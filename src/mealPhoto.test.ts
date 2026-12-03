@@ -1,6 +1,6 @@
 import{describe,expect,it,vi}from'vitest';
 vi.mock('./supabase',()=>({supabase:{}}));
-import{normalizePhoto,applyCatalogue,scaleIngredient,photoTotals,photoIssue}from'./mealPhoto';
+import{normalizePhoto,applyCatalogue,scaleIngredient,photoTotals,photoIssue}from'./mealPhotoDomain';
 const fixture={name:'Chicken and rice',warning:'Oil uncertain',ingredients:[{name:'Chicken breast',grams:100,cooking_method:'grilled',assumption:'Skinless assumed',confidence:'medium',calories:170,protein_g:30,carbs_g:0,fat_g:4,fibre_g:0}]};
 describe('photo meal estimates',()=>{
  it('validates malformed and missing ingredient data',()=>{expect(()=>normalizePhoto({ingredients:[]})).toThrow();const d=normalizePhoto({...fixture,ingredients:[{name:'Rice',grams:-5,calories:NaN}]});expect(d.ingredients[0].grams).toBeNull();expect(d.ingredients[0].macros.calories).toBeNull();expect(photoIssue(d)).toBeTruthy()});

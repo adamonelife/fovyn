@@ -1,6 +1,6 @@
 import {useRef,useState} from 'react';
 import {saveEntry,saveItem,type EntryInput,type Macros} from './nutritionRepository';
-import {analysePhoto,applyCatalogue,lookupIngredient,photoIssue,photoMacroKeys,photoTotals,scaleIngredient,type PhotoDraft,type PhotoIngredient,type PhotoFood} from './mealPhoto';
+import {analysePhoto,applyCatalogue,lookupIngredient,photoIssue,photoMacroKeys,photoTotals,scaleIngredient,type PhotoDraft,type PhotoIngredient,type PhotoFood} from './mealPhotoDomain';
 import './meal-plan.css';
 const labels=['Calories (kcal)','Protein (g)','Carbs (g)','Fat (g)','Fibre (g)'];
 const blank=():PhotoIngredient=>({name:'',grams:null,cooking_method:'',assumption:'',confidence:'low',source:'User entered',macros:{calories:null,protein_g:null,carbs_g:null,fat_g:null,fibre_g:null}});
@@ -34,10 +34,15 @@ export default function MealPhoto({selectedDate,onClose,onSaved}:{selectedDate:s
   const macros=photoTotals(draft.ingredients) as Macros;
   const name=draft.name.trim()+' (estimated)';
   const notes=['Photo-based estimate; portions are not measured.',draft.warning,...draft.ingredients.map(i=>i.name+' ~'+i.grams+'g; '+i.source+(i.externalId?' ('+i.externalId+')':'')+'; '+i.cooking_method+'; '+i.assumption)].filter(Boolean).join('\n');
-  if(later)await saveItem({...macros,name,kind:'saved_meal',healthy:null});
+  if(later){
+   const recipe_components=draft.ingredients.map(i=>({food:{name:i.name+' (estimated)',source:'custom' as const,basisUnit:'g' as const,basisAmount:i.grams!,macros:i.macros},amount:i.grams!,portion:i.macros,photoEstimate:{source:i.source,externalId:i.externalId,confidence:i.confidence,cooking_method:i.cooking_method,assumption:i.assumption,warning:draft.warning}}));
+   const payload={...macros,name,kind:'saved_meal' as const,healthy:null,catalogue_source:'custom' as const,basis_amount:1,basis_unit:'serving' as const,serving_amount:1,recipe_components};
+   await saveItem(payload);
+  }
   else {
    if(mealType==='custom'&&!customMeal.trim())throw Error('Enter a meal category.');
-   await saveEntry({...macros,sourceItemId:null,entryKind:'manual_macros',name,mealType,customMeal,healthy:null,occurredAt:selectedDate+'T12:00:00+08:00',notes,goalIds:[]});
+   const payload={...macros,sourceItemId:null,entryKind:'manual_macros' as const,name,mealType,customMeal,healthy:null,occurredAt:selectedDate+'T12:00:00+08:00',notes,goalIds:[],foodSnapshot:{source:'ai-estimate',...draft}};
+   await saveEntry(payload);
   }
   onClose();
   await onSaved();
