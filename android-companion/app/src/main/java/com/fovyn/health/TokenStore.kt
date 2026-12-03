@@ -33,7 +33,7 @@ class TokenStore(context:Context){
     fun accountGeneration():String?=load()?.let{NativeSession.identity(it.accessToken)}
     fun unifiedSyncAllowed():Boolean=!BuildConfig.UNIFIED_APP||SyncActivation(appContext).canSync(this)
     fun webGet(key:String):String?=authStorageOperation{readEncryptedStrict(nativeAuthStorageName(key))}
-    fun webSet(key:String,value:String)=authStorageOperation{
+    fun webSet(key:String,value:String):Unit=authStorageOperation{
         check(BuildConfig.UNIFIED_APP)
         if(key==NativeSession.STORAGE_KEY){
             try{NativeSession.parse(value)}catch(e:Exception){throw NativeAuthFailure("invalid_session",e)}
@@ -41,8 +41,9 @@ class TokenStore(context:Context){
             writeEncrypted("web_session",value)
             if(before!=accountGeneration()){clearSyncStatus();stopUnifiedSync()}
         }else writeEncrypted(nativeAuthStorageName(key),value)
+        Unit
     }
-    fun webRemove(key:String)=authStorageOperation{
+    fun webRemove(key:String):Unit=authStorageOperation{
         check(BuildConfig.UNIFIED_APP)
         if(key==NativeSession.STORAGE_KEY)clear() else check(prefs.edit().remove(nativeAuthStorageName(key)).commit())
     }
