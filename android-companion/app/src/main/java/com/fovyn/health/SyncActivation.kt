@@ -4,8 +4,11 @@ import android.content.Context
 
 /** A separate installation never becomes a primary writer just from logging in. */
 object SyncActivationPolicy {
+    // V2.2.1 is a read-only device-verification candidate. A future release
+    // requires explicit approval before any unified installation may upload.
+    const val UNIFIED_UPLOADS_ALLOWED=false
     fun canSync(unified:Boolean,signedIn:Boolean,currentAccount:String?,approvedAccount:String?):Boolean =
-        signedIn && (!unified || (currentAccount != null && approvedAccount == currentAccount))
+        signedIn && (!unified || (UNIFIED_UPLOADS_ALLOWED && currentAccount != null && approvedAccount == currentAccount))
 }
 
 class SyncActivation(context:Context){
@@ -16,6 +19,7 @@ class SyncActivation(context:Context){
     fun canSync(store:TokenStore):Boolean=SyncActivationPolicy.canSync(
         BuildConfig.UNIFIED_APP,store.load()!=null,accountKey(store.accountGeneration()),prefs.getString("approved_account",null))
     fun enable(store:TokenStore):Boolean{
+        if(BuildConfig.UNIFIED_APP&&!SyncActivationPolicy.UNIFIED_UPLOADS_ALLOWED)return false
         val generation=store.accountGeneration()?:return false
         if(store.load()==null)return false
         // Approval is intentionally bound to this auth session, never transferred to a new account.

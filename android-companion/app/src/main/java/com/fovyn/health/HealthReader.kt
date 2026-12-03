@@ -13,6 +13,7 @@ import androidx.health.connect.client.records.HeartRateRecord
 import androidx.health.connect.client.records.SleepSessionRecord
 import androidx.health.connect.client.records.StepsRecord
 import androidx.health.connect.client.records.TotalCaloriesBurnedRecord
+import androidx.health.connect.client.records.Record
 import androidx.health.connect.client.request.AggregateRequest
 import androidx.health.connect.client.request.ReadRecordsRequest
 import androidx.health.connect.client.time.TimeRangeFilter
@@ -20,6 +21,7 @@ import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
+import kotlin.reflect.KClass
 
 class HealthReader(private val context:Context){
     private val client=HealthConnectClient.getOrCreate(context)
@@ -27,6 +29,37 @@ class HealthReader(private val context:Context){
     val backgroundReadAvailable:Boolean get()=client.features.getFeatureStatus(HealthConnectFeatures.FEATURE_READ_HEALTH_DATA_IN_BACKGROUND)==HealthConnectFeatures.FEATURE_STATUS_AVAILABLE
     val permissions:Set<String> get()=basePermissions+(if(backgroundReadAvailable)setOf(HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)else emptySet())
     suspend fun granted()=client.permissionController.getGrantedPermissions()
+
+    /** Probe recent raw record presence independently. No aggregation, upload,
+     * full-history pagination or assumption that absent metrics mean zero. */
+    suspend fun checkData(granted:Set<String>,progress:(HealthCategoryResult)->Unit):HealthCheckResult {
+        val end=Instant.now()
+        val start=end.minus(Duration.ofDays(14))
+        val allowed=HealthCategory.entries.filter{permission(it) in granted}.toSet()
+        return probeHealthCategories(allowed,progress=progress){category->
+            when(category){
+                HealthCategory.STEPS->hasRecords(StepsRecord::class,start,end)
+                HealthCategory.ACTIVE_CALORIES->hasRecords(ActiveCaloriesBurnedRecord::class,start,end)
+                HealthCategory.TOTAL_CALORIES->hasRecords(TotalCaloriesBurnedRecord::class,start,end)
+                HealthCategory.EXERCISE->hasRecords(ExerciseSessionRecord::class,start,end)
+                HealthCategory.SLEEP->hasRecords(SleepSessionRecord::class,start,end)
+                HealthCategory.HEART_RATE->hasRecords(HeartRateRecord::class,start,end)
+                HealthCategory.DISTANCE->hasRecords(DistanceRecord::class,start,end)
+            }
+        }
+    }
+    private suspend fun <T:Record> hasRecords(type:KClass<T>,start:Instant,end:Instant):Boolean {
+        var token:String?=null
+        // Presence only. Handle an empty intermediate page without claiming
+        // there are no records; cap the traversal to keep diagnosis bounded.
+        repeat(3){
+            val result=client.readRecords(ReadRecordsRequest(type,TimeRangeFilter.between(start,end),ascendingOrder=false,pageSize=1,pageToken=token))
+            if(result.records.isNotEmpty())return true
+            token=result.pageToken?.takeIf{it.isNotEmpty()}
+            if(token==null)return false
+        }
+        throw IllegalStateException("Health Connect returned incomplete pages")
+    }
     suspend fun snapshot(deviceId:String,trigger:String="manual"):HealthSnapshot{
         val granted=granted()
         val needed=basePermissions+(if(trigger=="background")setOf(HealthPermission.PERMISSION_READ_HEALTH_DATA_IN_BACKGROUND)else emptySet())
@@ -70,6 +103,15 @@ class HealthReader(private val context:Context){
     private fun exerciseLabel(type:Int)=when(type){ExerciseSessionRecord.EXERCISE_TYPE_BIKING->"Cycling";ExerciseSessionRecord.EXERCISE_TYPE_BIKING_STATIONARY->"Stationary cycling";ExerciseSessionRecord.EXERCISE_TYPE_STRENGTH_TRAINING->"Strength training";ExerciseSessionRecord.EXERCISE_TYPE_WALKING->"Walking";ExerciseSessionRecord.EXERCISE_TYPE_RUNNING->"Running";else->"Exercise $type"}
     private fun stageName(type:Int)=when(type){SleepSessionRecord.STAGE_TYPE_AWAKE->"awake";SleepSessionRecord.STAGE_TYPE_AWAKE_IN_BED->"awake_in_bed";SleepSessionRecord.STAGE_TYPE_LIGHT->"light";SleepSessionRecord.STAGE_TYPE_DEEP->"deep";SleepSessionRecord.STAGE_TYPE_REM->"rem";SleepSessionRecord.STAGE_TYPE_SLEEPING->"sleeping";SleepSessionRecord.STAGE_TYPE_OUT_OF_BED->"out_of_bed";else->"unknown"}
     companion object {
+        fun permission(category:HealthCategory):String=when(category){
+            HealthCategory.STEPS->HealthPermission.getReadPermission(StepsRecord::class)
+            HealthCategory.ACTIVE_CALORIES->HealthPermission.getReadPermission(ActiveCaloriesBurnedRecord::class)
+            HealthCategory.TOTAL_CALORIES->HealthPermission.getReadPermission(TotalCaloriesBurnedRecord::class)
+            HealthCategory.EXERCISE->HealthPermission.getReadPermission(ExerciseSessionRecord::class)
+            HealthCategory.SLEEP->HealthPermission.getReadPermission(SleepSessionRecord::class)
+            HealthCategory.HEART_RATE->HealthPermission.getReadPermission(HeartRateRecord::class)
+            HealthCategory.DISTANCE->HealthPermission.getReadPermission(DistanceRecord::class)
+        }
         fun activeDurationMinutes(elapsedMinutes:Double,pausedMinutes:Double)=
             (elapsedMinutes-pausedMinutes.coerceAtLeast(0.0)).coerceIn(0.01,elapsedMinutes.coerceAtLeast(0.01))
         val basePermissions=setOf(
