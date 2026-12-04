@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -65,6 +66,7 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
 @Composable internal fun UnifiedHealthScreen(close:()->Unit,checkOnOpen:Boolean=false){
     val context=androidx.compose.ui.platform.LocalContext.current
     val store=remember{TokenStore(context)}
+    val activation=remember{SyncActivation(context)}
     val lifecycleOwner=LocalLifecycleOwner.current
     val scope=rememberCoroutineScope()
     var sdk by remember{mutableStateOf<Int?>(null)}
@@ -77,6 +79,11 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
     var result by remember{mutableStateOf<HealthCheckResult?>(null)}
     var results by remember{mutableStateOf<Map<HealthCategory,HealthCategoryResult>>(emptyMap())}
     var lastSync by remember{mutableStateOf(store.lastSync())}
+    var enabled by remember{mutableStateOf(activation.canSync(store))}
+    var background by remember{mutableStateOf(activation.canBackground(store))}
+    var confirmed by remember{mutableStateOf(false)}
+    var syncing by remember{mutableStateOf(false)}
+    var syncMessage by remember{mutableStateOf<String?>(null)}
     var resumed by remember{mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))}
     var initialCheckConsumed by remember{mutableStateOf(false)}
 
@@ -88,7 +95,7 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
     }
     DisposableEffect(lifecycleOwner){
         val observer=LifecycleEventObserver{_,event->when(event){
-            Lifecycle.Event.ON_RESUME->{resumed=true;refresh++;lastSync=store.lastSync()}
+            Lifecycle.Event.ON_RESUME->{resumed=true;refresh++;lastSync=store.lastSync();enabled=activation.canSync(store);background=activation.canBackground(store)}
             Lifecycle.Event.ON_PAUSE->resumed=false
             else->Unit
         }}
@@ -117,7 +124,7 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
         val current=reader
         if(current==null){error="Health Connect is not ready. Open its settings or retry.";return}
         error=null
-        try{permissionLauncher.launch(HealthReader.requiredPermissions)}
+        try{permissionLauncher.launch(current.permissions)}
         catch(e:Exception){Log.w("FovynHealthCheck","Permission launch failed: ${e.javaClass.simpleName}");error="Could not open the permission screen. Open Health Connect settings and review Fovyn's access."}
     }
     fun openSettings(){
@@ -125,7 +132,7 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
         catch(e:Exception){Log.w("FovynHealthCheck","Settings launch failed: ${e.javaClass.simpleName}");error="Open Health Connect from Android settings to review your data and permissions."}
     }
     fun checkData(){
-        if(busy)return
+        if(busy||syncing)return
         val current=reader
         if(current==null){error="Health Connect is not ready. Open its settings or retry.";return}
         // State changes before launching the asynchronous read so the button
@@ -145,6 +152,23 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
                 Log.w("FovynHealthCheck","Read-only check failed: ${e.javaClass.simpleName}")
                 error="Could not complete the Health Connect check. Retry after opening Samsung Health. No data was uploaded."
             }finally{busy=false}
+        }
+    }
+    fun syncNow(){
+        val current=reader?:return
+        val expected=store.accountGeneration()?:return
+        if(syncing||busy||!activation.canSync(store))return
+        syncing=true;syncMessage="Reading Health Connect and checking existing history…"
+        scope.launch{
+            try{
+                val snapshot=withTimeoutOrNull(120_000){current.snapshot(store.deviceId,"manual")}?:throw IllegalStateException("Health Connect read timed out. No data uploaded.")
+                if(!activation.canSync(store)||store.accountGeneration()!=expected)throw IllegalStateException("Sync paused or account changed.")
+                val outcome=FovynApi(store).sync(snapshot,expected)
+                lastSync=outcome.syncedAt
+                syncMessage=if(outcome.status=="no_changes")"Sync complete — no new data." else "Sync complete — refresh Weekly."
+            }catch(e:CancellationException){throw e}
+            catch(e:Exception){syncMessage=e.message?.takeIf{it.startsWith("Sync paused:")||it.startsWith("Could not verify")||it.startsWith("Health Connect read")||it.startsWith("Fovyn sign-in")}?: "Sync could not be confirmed. Retry safely or return to the old companion after pausing this one."}
+            finally{syncing=false;enabled=activation.canSync(store);background=activation.canBackground(store)}
         }
     }
     LaunchedEffect(checkOnOpen,resumed,permissionKnown,reader){
@@ -197,7 +221,24 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
                     },color=Color(0xFFDCE7DF),style=MaterialTheme.typography.bodyMedium)
                     if(busy)LinearProgressIndicator(progress={completedCount.toFloat()/HealthCategory.entries.size},modifier=Modifier.fillMaxWidth(),color=Lime,trackColor=Green)
                     Button(onClick={checkData()},enabled=!busy&&available&&reader!=null,modifier=Modifier.fillMaxWidth().height(50.dp),shape=RoundedCornerShape(14.dp),colors=androidx.compose.material3.ButtonDefaults.buttonColors(containerColor=Lime,contentColor=Deep)){Text(if(busy)"Checking data…" else "Check data",fontWeight=FontWeight.SemiBold)}
-                    Text("Read-only · no health data uploaded",color=Color(0xFFDCE7DF),style=MaterialTheme.typography.labelMedium)
+                    Text(if(enabled)"This check is read-only · use Sync now below" else "Read-only · uploads disabled",color=Color(0xFFDCE7DF),style=MaterialTheme.typography.labelMedium)
+                }
+                HealthCard{
+                    Text("Sync with Fovyn",fontSize=17.sp,fontWeight=FontWeight.Bold)
+                    Text(if(enabled)"Unified writer enabled" else "Uploads off",fontWeight=FontWeight.SemiBold,color=Muted)
+                    if(!enabled){
+                        Text("Leave the old Fovyn Health companion signed out. Use only this primary phone for syncing.",style=MaterialTheme.typography.bodyMedium,color=Muted)
+                        Row(verticalAlignment=Alignment.CenterVertically){Checkbox(confirmed,{confirmed=it},enabled=!busy&&!syncing);Text("Old companion is signed out and this is the same primary Health Connect phone.",modifier=Modifier.weight(1f),style=MaterialTheme.typography.bodySmall)}
+                        Button(onClick={enabled=activation.enable(store);if(!enabled)syncMessage="Sign in again before enabling sync."},enabled=confirmed&&!busy&&!syncing&&permissionKnown&&granted.containsAll(HealthReader.requiredPermissions)&&store.load()!=null,modifier=Modifier.fillMaxWidth()){Text("Enable unified sync")}
+                    }else{
+                        Button(onClick={syncNow()},enabled=!busy&&!syncing&&available&&permissionKnown&&granted.containsAll(HealthReader.requiredPermissions),modifier=Modifier.fillMaxWidth().height(48.dp)){Text(if(syncing)"Synchronising…" else "Sync now")}
+                        OutlinedButton(onClick={activation.disable();SyncScheduler.cancel(context);enabled=false;background=false;confirmed=false;syncMessage="Unified sync paused."},enabled=!syncing,modifier=Modifier.fillMaxWidth()){Text("Pause unified sync")}
+                        if(lastSync!=null&&!background)OutlinedButton(onClick={background=activation.enableBackground(store);if(background){SyncScheduler.schedule(context);syncMessage="Automatic sync enabled."}},enabled=!syncing&&!busy&&reader?.backgroundReadAvailable==true&&granted.containsAll(reader?.permissions?:emptySet()),modifier=Modifier.fillMaxWidth()){Text("Enable automatic sync")}
+                        Text(if(background)"Automatic sync enabled · Android schedules work approximately every 30 minutes." else "Manual sync first. Enable automatic sync after checking Weekly; grant background permission if supported.",style=MaterialTheme.typography.bodySmall,color=Muted)
+                    }
+                    Text(lastSync?.let{"Last successful sync: $it"}?:"No successful sync from this installation yet.",style=MaterialTheme.typography.bodySmall,color=Muted)
+                    syncMessage?.let{Text(it,style=MaterialTheme.typography.bodyMedium,color=Green)}
+                    store.lastError()?.let{Text("Last background issue: $it",style=MaterialTheme.typography.bodySmall,color=Warning)}
                 }
                 HealthCard{
                     Text("Data categories",fontWeight=FontWeight.Bold,fontSize=17.sp)
@@ -221,15 +262,6 @@ private val FovynColors=lightColorScheme(primary=Green,onPrimary=Color.White,bac
                     OutlinedButton(onClick={requestPermissions()},enabled=!busy&&available&&reader!=null,modifier=Modifier.fillMaxWidth().height(48.dp),shape=RoundedCornerShape(14.dp)){Text("Review permissions")}
                     TextButton(onClick={openSettings()},modifier=Modifier.fillMaxWidth()){Text("Open Health Connect settings")}
                     if(error!=null||!permissionKnown)TextButton(onClick={error=null;refresh++},enabled=!busy,modifier=Modifier.fillMaxWidth()){Text("Retry connection")}
-                }
-                HealthCard{
-                    Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)){
-                        Box(Modifier.background(SoftGreen,RoundedCornerShape(40.dp)).padding(horizontal=12.dp,vertical=6.dp)){Text("UPLOADS OFF",fontWeight=FontWeight.Bold,style=MaterialTheme.typography.labelSmall)}
-                        Text("Read-only test",fontWeight=FontWeight.SemiBold,color=Muted)
-                    }
-                    Text("Manual sync",fontSize=17.sp,fontWeight=FontWeight.Bold)
-                    Text("Waiting for approval. Keep your existing Fovyn Health companion installed and running. This installation will not upload or run background sync.",style=MaterialTheme.typography.bodyMedium,color=Muted)
-                    Text(lastSync?.let{"Last successful sync from this installation: $it"}?:"No successful sync from this installation yet.",style=MaterialTheme.typography.bodySmall,color=Muted)
                 }
                 Spacer(Modifier.height(8.dp))
             }

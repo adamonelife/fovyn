@@ -21,7 +21,7 @@ class HealthSyncWorker(appContext:Context,params:WorkerParameters):CoroutineWork
     override suspend fun doWork():Result{
         val store=TokenStore(applicationContext)
         val activation=SyncActivation(applicationContext)
-        if(!activation.canSync(store))return Result.success()
+        if(!activation.canBackground(store))return Result.success()
         val expectedAccount=store.accountGeneration()?:return Result.success()
         if(HealthConnectClient.getSdkStatus(applicationContext)!=HealthConnectClient.SDK_AVAILABLE){
             store.setLastError("Health Connect unavailable")
@@ -39,7 +39,7 @@ class HealthSyncWorker(appContext:Context,params:WorkerParameters):CoroutineWork
                 return Result.success()
             }
             val snapshot=reader.snapshot(store.deviceId,"background")
-            if(!activation.canSync(store)||store.accountGeneration()!=expectedAccount)return Result.success()
+            if(!activation.canBackground(store)||store.accountGeneration()!=expectedAccount)return Result.success()
             val outcome=FovynApi(store).sync(snapshot,expectedAccount)
             Log.i("FovynHealth","Background sync completed: ${outcome.status}")
             Result.success()
@@ -71,7 +71,7 @@ object SyncScheduler{
     private val network=Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
     fun schedule(context:Context){
-        if(BuildConfig.UNIFIED_APP&&!SyncActivation(context).canSync(TokenStore(context)))return
+        if(BuildConfig.UNIFIED_APP&&!SyncActivation(context).canBackground(TokenStore(context)))return
         val request=PeriodicWorkRequestBuilder<HealthSyncWorker>(PERIOD_MINUTES,TimeUnit.MINUTES)
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,15,TimeUnit.MINUTES)
@@ -80,7 +80,7 @@ object SyncScheduler{
     }
 
     fun enqueueNow(context:Context){
-        if(BuildConfig.UNIFIED_APP&&!SyncActivation(context).canSync(TokenStore(context)))return
+        if(BuildConfig.UNIFIED_APP&&!SyncActivation(context).canBackground(TokenStore(context)))return
         val request=OneTimeWorkRequestBuilder<HealthSyncWorker>()
             .setConstraints(network)
             .setBackoffCriteria(BackoffPolicy.EXPONENTIAL,15,TimeUnit.MINUTES)

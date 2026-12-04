@@ -9,8 +9,8 @@ class SyncActivationTest {
         assertFalse(SyncActivationPolicy.canSync(true,true,"session1",null))
         assertFalse(SyncActivationPolicy.canSync(true,false,null,null))
     }
-    @Test fun readOnlyCandidateRejectsEvenStalePriorApproval(){
-        assertFalse(SyncActivationPolicy.canSync(true,true,"session1","session1"))
+    @Test fun explicitApprovalIsBoundToSession(){
+        assertTrue(SyncActivationPolicy.canSync(true,true,"session1","session1"))
         assertFalse(SyncActivationPolicy.canSync(true,true,"session2","session1"))
         assertFalse(SyncActivationPolicy.canSync(true,false,"session1","session1"))
     }

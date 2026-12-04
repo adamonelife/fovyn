@@ -53,7 +53,7 @@ class MainActivity:ComponentActivity(){
             // in-place update of a previously activated unified installation.
             // The policy is the hard upload guard. Cancellation is best effort
             // so a scheduler/provider problem cannot prevent the screen opening.
-            runCatching{SyncScheduler.cancel(this)}.onFailure{Log.w("FovynHealthCheck","Could not cancel old unified work: ${it.javaClass.simpleName}")}
+            if(!SyncActivation(this).canBackground(TokenStore(this)))runCatching{SyncScheduler.cancel(this)}.onFailure{Log.w("FovynHealthCheck","Could not cancel old unified work: ${it.javaClass.simpleName}")}
             // The web's "Check data on this device" link opens the read-only
             // screen and starts one foreground check. It cannot call sync.
             setContent{UnifiedHealthScreen(close=::finish,checkOnOpen=intent?.data?.host=="sync")}
