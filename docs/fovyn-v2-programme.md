@@ -23,7 +23,7 @@ Release gates: merge isolated work into Development; run tests/build; review add
 | V2.1 | Personal Bests, e1RM and variation-specific strength progression | Deployed |
 | V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | V2.2.3 signed read-only Samsung candidate published after lease diagnostic; physical acceptance remains outstanding |
 | V2.3 | Single-source-of-truth integration | Web deployed 4 December 2026; authenticated personal-device acceptance pending |
-| V2.4 | UI/UX, navigation and performance overhaul | Agreed following milestone; not started |
+| V2.4 | UI/UX, navigation and performance overhaul | Phase A audit and proposal complete; awaiting design approval |
 
 ### V2.2 — release evidence and remaining device gate
 
@@ -71,7 +71,9 @@ Release evidence (4 December 2026): [integration map](v23-integration-map.md); p
 
 ### V2.4 — UI/UX, navigation and performance overhaul (agreed)
 
-Following the V2.3 canonical-data foundation, review the full mobile-first experience: information architecture, navigation, daily/weekly flows, quick logging, consistent controls, accessible layouts, loading/offline/error states and performance. Preserve the proven Training logger and working module capabilities. Verify Samsung-sized viewports and actual device behaviour, and use measured performance baselines before introducing architectural changes. This is a planned milestone, not started.
+Following the V2.3 canonical-data foundation, review the full mobile-first experience: information architecture, navigation, daily/weekly flows, quick logging, consistent controls, accessible layouts, loading/offline/error states and performance. Preserve the proven Training logger and working module capabilities. Verify Samsung-sized viewports and actual device behaviour, and use measured performance baselines before introducing architectural changes.
+
+Phase A (4 December 2026): [audit, design system and acceptance plan](v24-design-audit.md); [six-screen design proposal](v24-screen-proposals.html) with populated/empty examples and configurable shortcut demo. Five parallel specialist audits plus live sign-in inspection, synthetic query measurements and disposable route-splitting build. Initial compressed JS including preloads: 293.2 kB baseline; 165.0 kB experimental (not released). Proposed five-position navigation: Today / three unique account-scoped shortcuts (Training, Nutrition, Reading by default) / More. Consolidate Log capture without removing domain actions. No changes to app, native ingestion or production data. Broad visual implementation awaits Adam's one design direction approval, then proceed autonomously through implementation, verification and authorised deployment. Physical Samsung and signed-in workflow acceptance remain explicit evidence gates.
 
 ### Subsequent milestones (agreed; not started)
 
