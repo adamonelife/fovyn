@@ -13,4 +13,10 @@ Planning is part of the existing My Plan domain; existing task/goal and programm
 
 ## Release gate
 
-Full regression, bundle and deployed release verification recorded below after final build. See [QA/checklist](v26-qa.md) and [secure calendar setup](v26-google-calendar.md). Physical Samsung acceptance and live Google authorization remain outstanding.
+- Final full regression: 654 passed, 14 environment-dependent skipped; 100 test files passed, one skipped. TypeScript, production build, diff and bundle budgets pass. Includes 16 disposable integration cases and 10 mocked Google tests; no live Google OAuth acceptance.
+- Compressed initial JS including preloads: 176,559 → 177,302 bytes (+743, +0.42%); CSS unchanged 39,559 bytes. Both under respective 200,000/40,000 byte limits. Planning lazy-loaded, date-bounded; no calendar fetch on initial Today load. Physical latency not measured.
+- Development deployment `dpl_9PxSHZf2kxzZaawHrQZepLX4pUKm` READY and HTTP 200. Exact tested commit `efe92f00d0135735e156c316409573a1d67196d9` promoted to main, production deployment `dpl_7F8WdskqonoGLcbYvPWz7tUtNDSE` READY; existing `https://fovyn-plum.vercel.app/` HTTP 200, correct Fovyn title. Initial scoped runtime counts show no error/fatal rows; does not establish authenticated phone acceptance.
+- Read-only pre/post migration and post-release counts and fingerprints of 25 pre-existing tables all identical. RLS advisor notes intentional no-policy calendar credential table, with authenticated/anonymous grants revoked; no new schedule-table security warning. No existing personal data modified.
+- No new APK. No AI, paid service, native health change, companion change, calendar event write or future milestone started. Physical Samsung acceptance and live Google authorization remain outstanding.
+
+See [QA/checklist](v26-qa.md) and [secure calendar setup](v26-google-calendar.md).
