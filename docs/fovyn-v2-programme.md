@@ -24,7 +24,7 @@ Release gates: merge isolated work into Development; run tests/build; review add
 | V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | V2.2.3 signed read-only Samsung candidate published after lease diagnostic; physical acceptance remains outstanding |
 | V2.3 | Single-source-of-truth integration | Web deployed 4 December 2026; authenticated personal-device acceptance pending |
 | V2.4 | UI/UX, navigation and performance overhaul | Web production READY; physical Samsung acceptance outstanding |
-| V2.5 | Universal Quick Capture | Implemented; release candidate verification; physical Samsung acceptance outstanding |
+| V2.5 | Universal Quick Capture | Web production READY, data preservation verified; physical Samsung acceptance outstanding |
 
 ### V2.2 — release evidence and remaining device gate
 
