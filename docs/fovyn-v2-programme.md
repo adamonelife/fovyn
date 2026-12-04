@@ -21,11 +21,12 @@ Release gates: merge isolated work into Development; run tests/build; review add
 | --- | --- | --- |
 | V2.0 | Reference food, book and exercise catalogues; unified nutrition diary; extended nutrition migration | Deployed |
 | V2.1 | Personal Bests, e1RM and variation-specific strength progression | Deployed |
-| V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | V2.2.3 signed read-only Samsung candidate published after lease diagnostic; physical acceptance remains outstanding |
+| V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | V2.2.4 controlled single-writer trial; Adam confirmed manual sync; repeat/background and full device acceptance outstanding |
 | V2.3 | Single-source-of-truth integration | Web deployed 4 December 2026; authenticated personal-device acceptance pending |
 | V2.4 | UI/UX, navigation and performance overhaul | Web production READY; physical Samsung acceptance outstanding |
 | V2.5 | Universal Quick Capture | Web production READY, data preservation verified; physical Samsung acceptance outstanding |
 | V2.6 | Calendar, planning and connected weekly scheduling | Core web production READY; Google OAuth configuration/consent and physical Samsung acceptance outstanding |
+| V2.6.1 | Stabilisation | Development frozen at V2.6; weekend 5–6 December normal-use acceptance; corrections only after feedback (critical incident exception) |
 
 ### V2.2 — release evidence and remaining device gate
 
@@ -88,6 +89,25 @@ Adam authorised V2.5 web implementation and verified production release. Today, 
 Planning now includes daily/weekly schedules, recurring intent with sparse occurrence exceptions, one-occurrence rescheduling, separate actual/scheduled/remaining weekly targets, Today preview and canonical Quick Capture/Training completion links. Existing Goals & tasks and Programme are preserved. Read-only Google Calendar adapter is gated until secure OAuth setup and explicit user consent; availability remains unknown until selected calendar coverage is confirmed. No calendar writes, automatic rescheduling, paid AI, native changes or health writer changes. See [calendar configuration](v26-google-calendar.md), [QA and weekend Samsung checklist](v26-qa.md) and [release report](v26-release-report.md).
 
 Production evidence (4 December 2026): commit `efe92f00d0135735e156c316409573a1d67196d9`, Vercel `dpl_7F8WdskqonoGLcbYvPWz7tUtNDSE` READY, existing production alias HTTP 200. Full tests 654 passed, 14 skipped. Both additive migrations applied; 25/25 audited existing tables have unchanged counts and fingerprints after deployment. Synthetic mobile completion and recurrence workflows pass; Google remains unconfigured and physical acceptance remains separate. V2.7 not started; weekend Samsung review next.
+
+### V2.6.1 Stabilisation — weekend acceptance and correction backlog
+
+Freeze established 4 December 2026 (Bali time). Baseline `efe92f00d0135735e156c316409573a1d67196d9` on `main`; no feature work, schema changes, APK/writer changes, AI activation or redesign. Only safe, necessary critical production incident fixes may interrupt the freeze. V2.7 is blocked until Adam has reviewed the weekend results and verified corrections. [Handover, recovery and short weekend checklist](v26-stabilisation-handover.md). [Detailed existing acceptance evidence](v26-qa.md).
+
+Severity: **Critical** = data loss, wrong calculations, security, or unusable core; **High** = broken common workflow or serious Android usability; **Medium** = awkward interactions or non-critical layout/defect; **Low** = cosmetic/optional refinement. The backlog below records evidence, not speculative bugs. IDs remain stable; acceptance checks and deferred features are not counted as open defects.
+
+| ID / severity | Module / description | Reproduction | Expected | Actual / evidence | Status | Fix verification |
+| --- | --- | --- | --- | --- | --- | --- |
+| Critical | No confirmed open critical defect | — | — | No new incident confirmed in handover | Empty | — |
+| High | No confirmed open high defect | — | — | Physical acceptance still pending; see gates below | Empty | — |
+| Medium S-001 | Data hygiene: legacy Test Mode records under personal owner | Read-only count of owner-scoped `is_test=true` rows | No weekend fixtures in normal Real mode; separately identify any retained test history | 27 test-marked rows across 17 tables in shared backend; sampled main record tables have restrictive context policies; no V2.6 production test writes | Existing isolated test data; retain during freeze; review cleanup only with explicit approval | Confirm Real mode excludes test rows on phone; if cleanup later approved, verify scoped before/after counts and real fingerprints |
+| Low | No confirmed open low defect | — | — | Await actual feedback | Empty | — |
+
+**Known historical defects, not currently open:** V2.2.1 session restore and V2.2.2 `lease_unavailable` startup/sign-in corrected in successive signed candidates (V2.2.3 Kotlin owner-token fix; actual Samsung sign-in/read-only confirmed). V2.2.4 manual sync subsequently confirmed by Adam. Reopen only on a reproduced regression; current full weekend authentication and repeat/background sync gates remain pending. Historical issues and exact APK links are retained above.
+
+**Acceptance gates, not defects:** Samsung cold/warm launch and session persistence, navigation/back/IME, ordinary workout/PBs and food barcode with physical camera, Reading/Quick Capture/timer suspension, Planning/recurrence and linked Weekly/Goals/Log, actual-device latency; Health Connect repeat sync, background scheduling, permission/network/session recovery, unchanged source attribution and overrides. Google OAuth live consent/refresh/revoke remains a configuration dependency. Unknown Health Connect coverage/legacy aggregate zero fallback is a documented limitation, not a newly reproduced calculation regression; do not change calculations during freeze. Voice capture, reliable background reminders, paid AI and additional commercial food provider access are deferred, not bugs.
+
+**Intake:** screenshot + what Adam tried + what happened; device/time only if easily available. Assign stable ID, affected module, reproducible steps, expected/actual, severity, status and verification. Review after weekend in one correction programme; confirm defects before fixing; keep feature suggestions separate. Critical incidents alone may interrupt freeze if safe and necessary. Re-test each confirmed fix in disposable fixtures and affected real workflow; compare real-data fingerprints, deploy only reviewed correction, record actual Samsung acceptance separately. Do not automatically reset accounts/storage, delete test history, alter Health Connect writer state or roll back database migrations.
 
 ### Subsequent milestones (agreed; not started)
 
