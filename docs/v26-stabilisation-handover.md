@@ -1,5 +1,7 @@
 # V2.6 handover — 4 December 2026, Asia/Makassar
 
+Update: Adam explicitly authorised the narrowly scoped V2.6.1 historical workout correction; it is now the stable web baseline. See [release and instructions](v261-historical-workouts.md). All remaining freeze and health safeguards remain in effect; this original handover is retained as prior release evidence.
+
 Baseline frozen for Saturday 5 and Sunday 6 December. Use the existing Samsung app normally; no test records, new APK, login reset, storage clearing or settings changes required. [Production](https://fovyn-plum.vercel.app/) is READY at commit `efe92f00d0135735e156c316409573a1d67196d9`, deployment `dpl_7F8WdskqonoGLcbYvPWz7tUtNDSE`. Live sign-in rendered; read-only account metadata confirms the personal account exists, is confirmed and has signed in previously. Current phone/account session acceptance is not newly verified; no credentials requested. No error/fatal groups returned in the scoped runtime log check. The release passed 654 tests (14 environment-dependent skips); no claim of physical acceptance from synthetic tests.
 
 ## Operational review
