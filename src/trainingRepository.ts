@@ -298,7 +298,7 @@ export function isRecordedRecoverySide(side:{load?:number;reps?:number;durationS
 
 export type TrainingSessionType='normal'|'light'|'rehab';
 export type TrainingSessionExercise={id:string;exerciseId:string;name:string;slot:string;position:number;rpe:number|null;notes:string|null;sets:Array<{set_number:number;load_kg:number|null;load_label:string|null;target_value:number|null}>};
-export type TrainingSessionDetail={id:string;performed_on:string;workout_type:string;variant:string;session_type:TrainingSessionType;bodyweight_kg:number|null;duration_min:number|null;watch_calories:number|null;energy:number|null;sleep_hours:number|null;notes:string|null;corrected:boolean;exercises:TrainingSessionExercise[]};
+export type TrainingSessionDetail={id:string;performed_on:string;workout_type:string;variant:string;session_type:TrainingSessionType;bodyweight_kg:number|null;duration_min:number|null;watch_calories:number|null;energy:number|null;sleep_hours:number|null;notes:string|null;corrected:boolean;quickCaptureCompletion?:boolean;exercises:TrainingSessionExercise[]};
 export type TrainingSessionCorrection=Pick<TrainingSessionDetail,'performed_on'|'workout_type'|'variant'|'session_type'|'bodyweight_kg'|'duration_min'|'watch_calories'|'energy'|'sleep_hours'|'notes'>;
 export function validateTrainingSessionCorrection(input:TrainingSessionCorrection){
   if(!input.performed_on)throw new Error('Choose the workout date.');
@@ -317,9 +317,24 @@ export async function loadTrainingSession(id:string):Promise<TrainingSessionDeta
   const exercises=await supabase!.from('training_session_exercises').select('id,exercise_id,position,slot_name,exercise_name_snapshot,rpe,notes').eq('session_id',id).order('position');fail('Session exercises',exercises.error);
   const sets=exercises.data?.length?await supabase!.from('training_sets').select('session_exercise_id,set_number,load_kg,load_label,target_value').in('session_exercise_id',exercises.data.map(row=>row.id)).order('set_number'):{data:[],error:null};fail('Session sets',sets.error);
   const row=session.data,source=row.source_payload as Record<string,unknown>|null;
-  return{id:row.id,performed_on:row.performed_on,workout_type:row.workout_type,variant:row.variant,session_type:row.session_type as TrainingSessionType,bodyweight_kg:row.bodyweight_kg==null?null:Number(row.bodyweight_kg),duration_min:row.duration_min==null?null:Number(row.duration_min),watch_calories:row.watch_calories==null?null:Number(row.watch_calories),energy:row.energy==null?null:Number(row.energy),sleep_hours:row.sleep_hours==null?null:Number(row.sleep_hours),notes:row.notes,corrected:Boolean(source?.corrected_at),exercises:(exercises.data??[]).map(item=>({id:item.id,exerciseId:item.exercise_id,name:item.exercise_name_snapshot,slot:item.slot_name,position:item.position,rpe:item.rpe==null?null:Number(item.rpe),notes:item.notes,sets:(sets.data??[]).filter(set=>set.session_exercise_id===item.id).map(set=>({set_number:set.set_number,load_kg:set.load_kg==null?null:Number(set.load_kg),load_label:set.load_label,target_value:set.target_value==null?null:Number(set.target_value)}))}))};
+  return{id:row.id,performed_on:row.performed_on,workout_type:row.workout_type,variant:row.variant,session_type:row.session_type as TrainingSessionType,bodyweight_kg:row.bodyweight_kg==null?null:Number(row.bodyweight_kg),duration_min:row.duration_min==null?null:Number(row.duration_min),watch_calories:row.watch_calories==null?null:Number(row.watch_calories),energy:row.energy==null?null:Number(row.energy),sleep_hours:row.sleep_hours==null?null:Number(row.sleep_hours),notes:row.notes,corrected:Boolean(source?.corrected_at),quickCaptureCompletion:source?.source==='quick_capture_v25'&&row.session_type==='rehab'&&!exercises.data?.length,exercises:(exercises.data??[]).map(item=>({id:item.id,exerciseId:item.exercise_id,name:item.exercise_name_snapshot,slot:item.slot_name,position:item.position,rpe:item.rpe==null?null:Number(item.rpe),notes:item.notes,sets:(sets.data??[]).filter(set=>set.session_exercise_id===item.id).map(set=>({set_number:set.set_number,load_kg:set.load_kg==null?null:Number(set.load_kg),load_label:set.load_label,target_value:set.target_value==null?null:Number(set.target_value)}))}))};
 }
 export async function correctTrainingSession(id:string,input:TrainingSessionCorrection,exercises:TrainingSessionExercise[]){
-  validateTrainingSessionCorrection(input);validateTrainingSessionExercises(exercises);
+  validateTrainingSessionCorrection(input);
+  // A Quick Capture rehab completion intentionally has no invented sets. Its
+  // correction can update the substantive summary only, without weakening
+  // the existing detailed workout RPC's minimum-exercise requirement.
+  if(!exercises.length){
+    const owner=await requireOwner();
+    const isTest=typeof sessionStorage!=='undefined'&&sessionStorage.getItem('fovyn-data-context')==='test';
+    const [row,children]=await Promise.all([supabase!.from('training_sessions').select('id,session_type,source_payload').eq('id',id).eq('owner_id',owner).eq('is_test',isTest).maybeSingle(),supabase!.from('training_session_exercises').select('id').eq('session_id',id).limit(1)]);
+    fail('Confirm mobility session',row.error);fail('Confirm mobility session exercises',children.error);
+    if(!row.data||row.data.source_payload?.source!=='quick_capture_v25'||row.data.session_type!=='rehab'||input.session_type!=='rehab'||children.data?.length)throw new Error('A Training session needs at least one exercise.');
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(input.performed_on)||!Number.isFinite(Date.parse(input.performed_on+'T12:00:00Z'))||new Date(input.performed_on+'T12:00:00Z').toISOString().slice(0,10)!==input.performed_on)throw new Error('Choose a valid workout date.');
+    if(typeof sessionStorage!=='undefined'&&(sessionStorage.getItem('fovyn-data-context')==='test')!==isTest)throw new Error('Your data mode changed. Reopen the session.');
+    const corrected=await supabase!.from('training_sessions').update({performed_on:input.performed_on,duration_min:input.duration_min,notes:input.notes??'',source_payload:{...row.data.source_payload,corrected_at:new Date().toISOString()}}).eq('id',id).eq('owner_id',owner).eq('is_test',isTest).eq('session_type','rehab').eq('source_payload->>source','quick_capture_v25').select('id').maybeSingle();
+    fail('Correct mobility session',corrected.error);if(!corrected.data)throw new Error('The mobility session is no longer available.');notifyActivityChange('training_sessions');return;
+  }
+  validateTrainingSessionExercises(exercises);
   const result=await supabase!.rpc('correct_training_session',{p_session_id:id,p_session:input,p_exercises:exercises.map(exercise=>({exercise_id:exercise.exerciseId,name:exercise.name,slot:exercise.slot,position:exercise.position,rpe:exercise.rpe,notes:exercise.notes,sets:exercise.sets}))});fail('Correct Training session',result.error);notifyActivityChange('training_sessions');
 }

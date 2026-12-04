@@ -9,10 +9,11 @@ import {statusActions,statusPatch,snapshotStatus,applyOptimisticStatus,statusCon
 import BookCatalogue from './BookCatalogue';
 import {findDuplicate} from './bookCatalogueDomain';
 import {DialogLayer} from './ui';
+import {subscribeActivityChanges} from './activityInvalidation';
 import './weekly-reading.css';
 const emptyBook:BookInput={title:'',author:'',edition:'',genre:'unspecified',format:'book',status:'want'};
 const statuses={reading:'Currently reading',want:'Want to read',completed:'Completed',paused:'Paused',unspecified:'Unknown'};
-export default function ReadingModule({ownerId,isTest,openWeekly,initialEntryId,initialDate}:{ownerId:string;isTest:boolean;openWeekly:()=>void;initialEntryId?:string;initialDate?:string}){
+export default function ReadingModule({ownerId,isTest,openWeekly,initialEntryId,initialDate,openCapture}:{ownerId:string;isTest:boolean;openWeekly:()=>void;initialEntryId?:string;initialDate?:string;openCapture?:(bookId?:string)=>void}){
  const [catalogueOpen,setCatalogueOpen]=useState(false);
  const [libraryOpen,setLibraryOpen]=useState(false),[libraryLoading,setLibraryLoading]=useState(false),[logOpen,setLogOpen]=useState(Boolean(initialEntryId)),[historyOpen,setHistoryOpen]=useState(Boolean(initialEntryId));
  const libraryReady=useRef(false),libraryJob=useRef<Promise<Book[]>|null>(null);
@@ -23,9 +24,10 @@ export default function ReadingModule({ownerId,isTest,openWeekly,initialEntryId,
  const setHistory=(page:Awaited<ReturnType<typeof loadReadingHistory>>)=>{setEntries(page.entries);setHistoryOffset(readingHistoryPageSize);setHasMoreHistory(page.hasMore);};
  const reloadHistory=async()=>{const [page,total]=await Promise.all([loadReadingHistory(ownerId,isTest),loadReadingWeekMinutes(ownerId,isTest,timezone)]);setHistory(page);setWeekMinutes(total);if(!libraryReady.current){const overview=await loadReadingOverviewBooks(ownerId,page.entries.flatMap(e=>e.book_id?[e.book_id]:[]));setBooks(previous=>[...previous,...overview.filter(b=>!previous.some(p=>p.id===b.id))])}};
  const ensureLibrary=async()=>{if(libraryReady.current)return books;if(!libraryJob.current){setLibraryLoading(true);libraryJob.current=loadBooks(ownerId).then(all=>{setBooks(all);libraryReady.current=true;return all}).finally(()=>{libraryJob.current=null;setLibraryLoading(false)})}return libraryJob.current};
+ useEffect(()=>subscribeActivityChanges(()=>{if(!lock.current)void reloadHistory().catch(e=>setError(e.message))},['weekly_activity_entries']),[ownerId,isTest,timezone]);
  const reload=async()=>{const all=await loadBooks(ownerId);setBooks(all);libraryReady.current=true};
  const showLibrary=()=>{setLibraryOpen(true);void ensureLibrary().catch(e=>setError(e.message))};
- const showLog=(id?:string)=>{if(id)setBookId(id);setLogOpen(true);void ensureLibrary().catch(e=>setError(e.message))};
+ const showLog=(id?:string)=>{if(openCapture){openCapture(id);return}if(id)setBookId(id);setLogOpen(true);void ensureLibrary().catch(e=>setError(e.message))};
  const showCatalogue=()=>{void ensureLibrary().then(()=>{setCatalogueOpen(true)}).catch(e=>setError(e.message))};
  useEffect(()=>{let active=true;libraryReady.current=false;libraryJob.current=null;setBooks([]);setWeekMinutes(undefined);setEntries([]);setEntryId(undefined);setLogOpen(Boolean(initialEntryId));formClientId.current=undefined;retry.current=undefined;(async()=>{const tz=await loadReadingTimezone(ownerId);const [page,total,target]=await Promise.all([loadReadingHistory(ownerId,isTest),loadReadingWeekMinutes(ownerId,isTest,tz),initialEntryId?loadReadingEntry(ownerId,isTest,initialEntryId):Promise.resolve(null)]);if(!active)return;setTimezone(tz);setHistory(page);setWeekMinutes(total);setWhen(initialDate?`${initialDate}T12:00`:readingLocalTime(tz));if(target){if(!page.entries.some(e=>e.id===target.id))setEntries([target,...page.entries]);editEntry(target,tz)}else if(initialEntryId)setError('This reading entry is no longer available.');const ids=[...page.entries,target].flatMap(e=>e?.book_id?[e.book_id]:[]);const overview=await loadReadingOverviewBooks(ownerId,ids);if(active&&!libraryReady.current)setBooks(overview);})().catch(e=>{if(active)setError(e.message)});return()=>{active=false}},[ownerId,isTest,initialEntryId,initialDate]);
  const action=async(fn:()=>Promise<unknown>,history=false)=>{if(lock.current||statusLocks.current.size)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await fn();await(history?reloadHistory():reload())}catch(e){setError((e as Error).message)}finally{setBusy(false);lock.current=false}};

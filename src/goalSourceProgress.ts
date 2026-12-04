@@ -77,7 +77,7 @@ export function goalSourceProgressRecords(binding:GoalSourceBinding,rule:GoalRul
  validateGoalSource(binding,rule);
  const metric=binding.progress_metric,def=metricDefinition(metric),seen=new Set<string>();
  return facts.flatMap(fact=>{
-   if(!def.sources.includes(fact.source)||binding.progress_category_key&&fact.categoryKey!==binding.progress_category_key)return[];
+   if(!def.sources.includes(fact.source)||binding.progress_category_key&&fact.categoryKey!==binding.progress_category_key&&!fact.weeklyCategoryKeys?.includes(binding.progress_category_key))return[];
    if(def.transactionType&&(fact.transactionType!==def.transactionType||fact.currency!==binding.progress_currency))return[];
    const quantity=fact.measurements[def.measure];
    if(quantity==null||!Number.isFinite(quantity)||seen.has(fact.identity))return[];

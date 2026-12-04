@@ -10,6 +10,14 @@ export const weeklyDefaults: WeeklyCategory[] = [
   {key:'ps5',name:'PS5',target:5,maximum:12,unit:'hours',kind:'time'},
   {key:'nads',name:'NADS',target:6,maximum:12,unit:'hours',kind:'time'},
 ];
+/** Canonical general activity descriptors available without a new weekly
+ * target. They supply historical meaning to Quick Capture rows; they do not
+ * define new targets or affect existing completion calculations. */
+export const weeklyCaptureCategories: readonly WeeklyCategory[] = [
+  {key:'learning',name:'Learning',target:1,maximum:1,unit:'hours',kind:'time'},
+  {key:'personal_projects',name:'Personal projects',target:1,maximum:1,unit:'hours',kind:'time'},
+  {key:'hobbies_leisure',name:'Hobbies & leisure',target:1,maximum:1,unit:'hours',kind:'time'},
+];
 const baliDateFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Makassar',year:'numeric',month:'2-digit',day:'2-digit'});
 export const baliDate=(date:Date|string=new Date())=>baliDateFormatter.format(new Date(date));
 export function shiftDate(date:string,days:number){const d=new Date(`${date}T12:00:00Z`);d.setUTCDate(d.getUTCDate()+days);return d.toISOString().slice(0,10)}
@@ -56,3 +64,4 @@ export function metricCategory(name:string,unit:string|null){const key=name.trim
 export function validateCategory(c:WeeklyCategory){if(!c.name.trim()||!c.unit.trim()||!Number.isFinite(c.target)||!Number.isFinite(c.maximum)||c.target<=0||c.maximum<c.target)throw new Error('Enter a name, unit, positive target and a display maximum at least as large as the target.');}
 export type GoalVersion={effective_week:string;categories:WeeklyCategory[]};
 export function categoriesForWeek(versions:GoalVersion[],week:string){return [...versions].filter(v=>v.effective_week<=week).sort((a,b)=>b.effective_week.localeCompare(a.effective_week))[0]?.categories??weeklyDefaults;}
+export function categoryForWeek(versions:GoalVersion[],week:string,key:string){return categoriesForWeek(versions,week).find(c=>c.key===key)??weeklyDefaults.find(c=>c.key===key)??weeklyCaptureCategories.find(c=>c.key===key)}

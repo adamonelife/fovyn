@@ -62,6 +62,7 @@ const admin=defer(()=>import('./SuperAdminSettings'));
 const trackHub=defer(()=>import('./TrackHub'));
 const history=defer(()=>import('./HistoryHub'));
 const search=defer(()=>import('./SearchOverlay'));
+const quickCapture=defer(()=>import('./QuickCaptureEntry'));
 const allLog=defer(()=>import('./AllLogModule'));
 const activity=defer(()=>import('./ActivityModule'));
 const alcohol=defer(()=>import('./AlcoholModule'));
@@ -88,6 +89,7 @@ const forestLab=defer(()=>import('./ForestLabQA'));
 const forestStyles=defer(async()=>{await import('./forestStyles');return{default:({children}:{children:ReactNode})=><>{children}</>};});
 
 export const WorkoutModule=workout.View,GoalsModule=goals.View,PersonalPlanModule=plan.View,WeeklyModule=weekly.View,ReadingModule=reading.View,SettingsModule=settings.View,SuperAdminSettings=admin.View,TrackHub=trackHub.View,HistoryHub=history.View,SearchOverlayLive=search.View;
+export const QuickCapture=quickCapture.View;
 export const AllLogModule=allLog.View,ActivityModule=activity.View,AlcoholModule=alcohol.View,HabitsModule=habits.View,HobbiesModule=hobbies.View,MetricsModule=metrics.View,MoneyModule=money.View,NotesModule=notes.View,NutritionModule=nutrition.View,RecoveryModule=recovery.View,RoutinesModule=routines.View,SleepModule=sleep.View,SocialModule=social.View,TrackModule=track.View,TrainingHistorySheet=trainingHistory.View;
 export const ExerciseLibrary=exerciseLibrary.View,GymManager=gymManager.View,TrainingTemplates=trainingTemplates.View,PersonalBests=personalBests.View,E1RMCalculator=calculator.View;
 export const ForestOverview=forestOverview.View,ForestHero=forestHero.View,ForestLabQA=forestLab.View,ForestPresentationGate=forestStyles.View;

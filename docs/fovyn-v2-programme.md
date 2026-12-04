@@ -24,6 +24,7 @@ Release gates: merge isolated work into Development; run tests/build; review add
 | V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | V2.2.3 signed read-only Samsung candidate published after lease diagnostic; physical acceptance remains outstanding |
 | V2.3 | Single-source-of-truth integration | Web deployed 4 December 2026; authenticated personal-device acceptance pending |
 | V2.4 | UI/UX, navigation and performance overhaul | Web production READY; physical Samsung acceptance outstanding |
+| V2.5 | Universal Quick Capture | Implemented; release candidate verification; physical Samsung acceptance outstanding |
 
 ### V2.2 — release evidence and remaining device gate
 
@@ -77,11 +78,14 @@ Phase A (4 December 2026): [audit, design system and acceptance plan](v24-design
 
 Adam's branding feedback accepted; [brand audit and revision](v24-brand-audit.md) anchors the design to the existing approved transparent growing-F, Georgia wordmark treatment, Manrope, Grow More Good Days tagline and established charcoal, warm-stone, forest-green, moss and lime identity. The final transparent mark has no white tile, visually about 47px at Today; authentication and onboarding use full branding. Source images unchanged. Adam authorised implementation following this correction. Phase B: compact Today/Weekly/Training/Nutrition/Reading and supporting modules, five owner-scoped configurable shortcuts, single Log action, shared accessible sheets, lazy routes and scoped queries. Active workout logger retains its proven warm-stone layout. No DB migration, native ingestion/writer change, paid AI, Canopy/Forest activation or APK. Physical Samsung and signed-in production workflow acceptance remain explicit evidence gates. See [release verification](v24-release-report.md).
 
+### V2.5 — Universal Quick Capture
+
+Adam authorised V2.5 web implementation and verified production release. Today, Weekly, Reading, General Log and More (desktop rail as well) open the same lazy compact capture sheet. Existing Training and Nutrition route to their specialized workflows. Canonical Reading/general/rehab/cardio/hobby/tracker records retain their original identities and derived Goals/Weekly/Log links; no new independent counters. User-scope and Real/Test separation; source-configuration validation, stable retry identifier, explicit potential health overlap review, confirmation, supported Undo, retrospective dates and timestamp-based recoverable timers. Actual recent/frequent metadata is bounded, optional shortcuts and timer drafts remain device-local and account/context-scoped. Voice research: Android on-device availability and microphone bridge would require a separate native review; no paid AI, no native changes. No new DB migration. See [verification and comparisons](v25-qa.md) and [release report](v25-release-report.md).
+
 ### Subsequent milestones (agreed; not started)
 
 | Milestone | Scope |
 | --- | --- |
-| V2.5 | Universal Quick Capture |
 | V2.6 | Calendar and planning |
 | V2.7 | Recovery and health insights |
 | V2.8 | Finance improvements |

@@ -66,7 +66,10 @@ import "./ui.css";
 import "./shared-ui.css";
 import "./guidance.css";
 import "./v24.css";
-import {WorkoutModule,GoalsModule,PersonalPlanModule,WeeklyModule,ReadingModule,SettingsModule,SuperAdminSettings,TrackHub,HistoryHub,SearchOverlayLive,ForestOverview,ForestLabQA,ForestPresentationGate,RouteBoundary,preloadRoute} from './lazyRoutes';
+import {WorkoutModule,GoalsModule,PersonalPlanModule,WeeklyModule,ReadingModule,SettingsModule,SuperAdminSettings,TrackHub,HistoryHub,SearchOverlayLive,ForestOverview,ForestLabQA,ForestPresentationGate,RouteBoundary,preloadRoute,QuickCapture} from './lazyRoutes';
+import type {WeeklyCategory} from './weeklyDomain';
+import type {QuickCaptureResult} from './quickCaptureRouting';
+import type {Tracker} from './trackerRepository';
 import { activePresentation as productPresentation } from "./adam/presentation";
 import type { LogEditTarget } from "./TrackHub";
 import type { LogView } from "./LogShell";
@@ -1722,6 +1725,7 @@ function ForestLab({ close }: { close: () => void }) {
 }
 
 function App() {
+  const [capture,setCapture]=useState<{scope:string;initialCategoryKey?:string;initialCategory?:WeeklyCategory;initialAmount?:number;initialDate?:string;initialBookId?:string}>();
   const [page, setRoutePage] = useState<Page>("Home");
   const [logView, setLogView] = useState<LogView>("all");
   const [logEditTarget, setLogEditTarget] = useState<LogEditTarget>();
@@ -1747,6 +1751,7 @@ function App() {
   const [dataContext, setDataContextState] = useState<DataContext>(getDataContext());
   const [shortcuts,setShortcuts]=useModuleShortcuts(session?.user?.id??'');
   const navScope=session?.user?.id?`${session.user.id}:${dataContext}`:'';
+  useEffect(()=>{setCapture(undefined)},[navScope]);
   const routeRef=useRef<{scope:string;key:string;entry:NavigationEntry}|null>(null);
   const previousScopeRef=useRef('');
   const restoringRoute=useRef(false);
@@ -1867,7 +1872,8 @@ function App() {
   const chooseLogView=(next:LogView,target?:LogEditTarget,query='')=>{
     setOpenTraining(0);setLogEditTarget(target);setLogQuery(query);setLogHabitId('');setLogView(next);setQuickLogSignal(0);setPage(pageForLogView(next));
   };
-  const openQuickLog=()=>{chooseModule('Log');setQuickLogSignal(value=>value+1)};
+  const openQuickLog=(request:{initialCategoryKey?:string;initialCategory?:WeeklyCategory;initialAmount?:number;initialDate?:string;initialBookId?:string}={})=>{setCapture({...request,scope:navScope})};
+  const closeCapture=()=>setCapture(undefined);
   const moduleLogView = (module: string): LogView =>
     module === "medication"
       ? "recovery"
@@ -1919,6 +1925,11 @@ function App() {
     if(!id){openConfiguredLog(module,'');return;}
     const view=module==='health'?'sleep':source==='cardio_entries'?'activity':moduleLogView(module);chooseLogView(view,{view,id,date:date??new Date().toISOString().slice(0,10)});
   };
+  const openCaptureRecord=(record:QuickCaptureResult)=>{
+    closeCapture();
+    openGoalSource(record.module,record.id,record.dateKey,record.source);
+  };
+  const openCaptureTracker=(tracker:Tracker)=>{closeCapture();openConfiguredLog(tracker.module,tracker.name)};
   const content =
     page === "Home" ? (
       <HomeModule
@@ -1929,8 +1940,8 @@ function App() {
         openWeekly={()=>chooseModule('Weekly')}
         openTraining={()=>chooseModule('Training')}
         openNutrition={()=>chooseModule('Nutrition')}
-        openReading={()=>chooseModule('Reading')}
-        openLog={openQuickLog}
+        openReading={()=>openQuickLog({initialCategoryKey:'reading'})}
+        openLog={()=>openQuickLog()}
         openAccount={()=>chooseModule('Account')}
         beginOnboarding={beginOnboarding}
         openForest={(snapshot) => {setForestSnapshot(snapshot);setForest(true)}}
@@ -1959,6 +1970,7 @@ function App() {
         initialQuery={logQuery}
         initialHabitId={logHabitId || undefined}
         quickLogSignal={quickLogSignal}
+        openCapture={()=>openQuickLog()}
         onQuickLogHandled={()=>setQuickLogSignal(0)}
         openTraining={()=>chooseModule('Training')}
         openHistory={openHistoryRecord}
@@ -1981,13 +1993,13 @@ function App() {
     ) : page === "Plan" ? (
       <PersonalPlanModule key={`${session.user.id}:${dataContext}`} ownerId={session.user.id} isTest={dataContext==='test'} openGoal={id=>{setPlanGoalId(id);setPlanCreateGoal(!id);setPage("Goals")}}/>
     ) : page === "Weekly" ? (
-      <WeeklyModule ownerId={session.user.id} isTest={dataContext==='test'} initialEntryId={weeklyTarget?.id} initialDate={weeklyTarget?.date} openActivity={openProjectionRecord} openTraining={()=>chooseModule('Training')} openReading={()=>chooseModule('Reading')}/>
+      <WeeklyModule key={weeklyTarget?.id??weeklyTarget?.date??'weekly'} ownerId={session.user.id} isTest={dataContext==='test'} initialEntryId={weeklyTarget?.id} initialDate={weeklyTarget?.date} openActivity={openProjectionRecord} openTraining={()=>chooseModule('Training')} openReading={()=>chooseModule('Reading')} openCapture={(category,amount,date)=>openQuickLog({initialCategoryKey:category?.key,initialCategory:category,initialAmount:amount,initialDate:date})}/>
     ) : page === "Reading" ? (
-      <ReadingModule ownerId={session.user.id} isTest={dataContext==='test'} initialEntryId={readingTarget?.id} initialDate={readingTarget?.date} openWeekly={()=>chooseModule('Weekly')}/>
+      <ReadingModule ownerId={session.user.id} isTest={dataContext==='test'} initialEntryId={readingTarget?.id} initialDate={readingTarget?.date} openWeekly={()=>chooseModule('Weekly')} openCapture={bookId=>openQuickLog({initialCategoryKey:'reading',initialBookId:bookId})}/>
     ) : page === "History" ? (
       <HistoryHub openLog={openHistoryRecord} />
     ) : page === "More" ? (
-      <ModuleDirectory shortcuts={shortcuts} setShortcuts={setShortcuts} select={chooseModule} openSearch={()=>setSearch(true)}/>
+      <ModuleDirectory shortcuts={shortcuts} setShortcuts={setShortcuts} select={chooseModule} openSearch={()=>setSearch(true)} openCapture={()=>openQuickLog()}/>
     ) : page === "Account" ? (
       <><SettingsModule /><SuperAdminSettings allowed={superAdmin} /></>
     ) : (
@@ -1998,9 +2010,10 @@ function App() {
       {import.meta.env.VITE_FOVYN_ENVIRONMENT==='development'&&<div className="development-environment-banner">{import.meta.env.VITE_FOVYN_LOCAL_PREVIEW==='true'?<>LOCAL DISPOSABLE DATABASE · SYNTHETIC ACCOUNTS · Production unchanged <button onClick={()=>supabase.auth.signOut()}>Sign out of local preview</button></>:'DEVELOPMENT · DEV DATA'}</div>}
       {superAdmin&&dataContext==='test'&&<button className="test-mode-banner" onClick={()=>setPage('Account')}>TEST MODE · TEST DATA</button>}
       {dataContext==='real'&&<CyclingDistancePrompt mode="prompt"/>}
-      <ModuleNavigation page={page} shortcuts={shortcuts} select={chooseModule} openSearch={()=>setSearch(true)} preload={preloadRoute}/>
+      <ModuleNavigation page={page} shortcuts={shortcuts} select={chooseModule} openSearch={()=>setSearch(true)} preload={preloadRoute} openCapture={()=>openQuickLog()}/>
       {superAdmin&&productPresentation.forest&&<button className="lab-link" onClick={() => setLab(true)}><FlaskConical/><span>Forest Lab</span></button>}
       <main className="v24-main" key={`${session.user.id}:${dataContext}`}><RouteBoundary routeKey={page}>{page==='Plan'||(page==='Goals'&&!productPresentation.forest)?content:<Guidance feature={page.toLowerCase() as "home"|"log"|"goals"|"history"|"account"}>{content}</Guidance>}</RouteBoundary></main>
+      {capture?.scope===navScope&&<RouteBoundary routeKey={`capture:${navScope}`} close={closeCapture}><QuickCapture key={navScope} ownerId={session.user.id} isTest={dataContext==='test'} initialCategoryKey={capture.initialCategoryKey} initialCategory={capture.initialCategory} initialDate={capture.initialDate} initialAmount={capture.initialAmount} initialBookId={capture.initialBookId} close={closeCapture} openTraining={()=>{closeCapture();chooseModule('Training')}} openNutrition={()=>{closeCapture();chooseModule('Nutrition')}} openRecord={openCaptureRecord} openTrackerSource={openCaptureTracker} manage={()=>{closeCapture();chooseLogView('manage')}}/></RouteBoundary>}
       {search && (
         <RouteBoundary routeKey="search" close={()=>setSearch(false)}><SearchOverlayLive close={() => setSearch(false)} navigate={chooseModule} /></RouteBoundary>
       )}{" "}

@@ -9,7 +9,7 @@ import {loadActivityProjection,collectActivityPages} from './activityProjectionR
 import {goalSourceProgressRecords,manualGoalBinding,metricDefinition,validateGoalSource,compatibleSourceUnit,convertSourceValue,type GoalSourceBinding} from './goalSourceProgress';
 import {notifyActivityChange} from './activityInvalidation';
 import {fovynDateKey,shiftDateKey} from './fovynDate';
-import {weeklyDefaults,type WeeklyCategory} from './weeklyDomain';
+import {weeklyDefaults,weeklyCaptureCategories,type WeeklyCategory} from './weeklyDomain';
 import {activePresentation} from './adam/presentation';
 
 const fail = (label:string,error:{message:string}|null) => { if(error) throw new Error(`${label}: ${error.message}`); };
@@ -64,8 +64,8 @@ export async function loadGoalOptions(){
   ]);
   fail('Areas',areas.error);fail('Units',units.error);fail('Subcategories',subcategories.error);fail('Log items',trackers.error);fail('Profile timezone',profile.error);
   fail('Activity categories',categories.error);fail('Hobby categories',hobbies.error);
-  const choices=new Map<string,string>([...weeklyDefaults,...((categories.data?.[0]?.categories??[]) as WeeklyCategory[])].map(x=>[x.key,x.name]));
-  for(const [key,label] of [['walking','Walking'],['running','Running'],['cycling','Cycling'],['learning','Learning'],['personal_projects','Personal projects']])choices.set(key,label);
+  const choices=new Map<string,string>([...weeklyDefaults,...weeklyCaptureCategories,...((categories.data?.[0]?.categories??[]) as WeeklyCategory[])].map(x=>[x.key,x.name]));
+  for(const [key,label] of [['walking','Walking'],['running','Running'],['cycling','Cycling'],['exercise','General exercise']])if(!choices.has(key))choices.set(key,label);
   for(const h of hobbies.data??[])choices.set(categoryKeyForName(h.name)??`hobby:${h.id}`,h.name);
   for(const t of trackers.data??[])choices.set(categoryKeyForName(t.name)??`tracker:${t.id}`,t.name);
   return {areas:(areas.data??[]) as AreaRow[],units:(units.data??[]) as UnitRow[],subcategories:(subcategories.data??[]) as SubcategoryRow[],trackers:(trackers.data??[]) as GoalTracker[],timezone:profile.data?.timezone||'UTC',weekStartsOn:Number(profile.data?.week_starts_on??1),currency:profile.data?.default_currency||'USD',categories:[...choices].map(([key,name])=>({key,name}))};

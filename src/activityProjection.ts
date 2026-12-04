@@ -1,12 +1,12 @@
 import {fovynDateInstant,fovynDateKey} from './fovynDate';
-import {weeklyDefaults,type WeeklyCategory} from './weeklyDomain';
+import {categoryForWeek,type GoalVersion} from './weeklyDomain';
 import {categoryKeyForName,normaliseActivityName as normalized} from './activityCategory';
 export {categoryKeyForName} from './activityCategory';
 
 /** A read-side fact only: no copied/independently editable activity is saved. */
 export type ActivitySource='weekly_activity_entries'|'training_sessions'|'tracking_records'|'hobby_entries'|'cardio_entries'|'nutrition_entries'|'sleep_entries'|'health_exercise_sessions'|'health_sleep_sessions'|'health_daily_summaries'|'reading_books'|'money_transactions';
 export type ActivityMeasure='trainingCount'|'trainingDurationMinutes'|'rehabCount'|'rehabDurationMinutes'|'readingMinutes'|'booksCompleted'|'activityCount'|'durationMinutes'|'distanceKm'|'consumedCalories'|'proteinGrams'|'carbohydrateGrams'|'fatGrams'|'fibreGrams'|'sleepMinutes'|'measuredSteps'|'cyclingEquivalentSteps'|'moneyAmount'|'consumedEntries';
-export type ActivityFact={source:ActivitySource;sourceId:string;sourceDefinitionId?:string;identity:string;ownerId:string|null;module:string;occurredAt:string;dateKey:string;timeKnown:boolean;title:string;detail:string;categoryKey:string|null;quantity:number|null;unit:string|null;measurements:Partial<Record<ActivityMeasure,number>>;currency?:string;transactionType?:string;externalSourceId?:string;externalOrigin?:string;startAt?:string;endAt?:string;possibleDuplicate?:boolean;corrected?:boolean};
+export type ActivityFact={source:ActivitySource;sourceId:string;sourceDefinitionId?:string;identity:string;ownerId:string|null;module:string;occurredAt:string;dateKey:string;timeKnown:boolean;title:string;detail:string;categoryKey:string|null;weeklyCategoryKeys?:string[];quantity:number|null;unit:string|null;measurements:Partial<Record<ActivityMeasure,number>>;currency?:string;transactionType?:string;externalSourceId?:string;externalOrigin?:string;startAt?:string;endAt?:string;possibleDuplicate?:boolean;corrected?:boolean};
 export type ActivityWindow={startDate:string;endDateExclusive:string;timeZone:string;startAt:string;endAt:string};
 export type ProjectionRow=Record<string,unknown>;
 export type ActivityProjectionRows=Partial<Record<ActivitySource|'trackers'|'hobbies'|'weekly_goal_versions',ProjectionRow[]>>;
@@ -68,17 +68,18 @@ export function projectActivities(rows:ActivityProjectionRows,window:ActivityWin
   const training=active('training_sessions');
   const gymDays=new Set(training.filter(row=>row.session_type!=='rehab').map(row=>text(row.performed_on))),rehabDays=new Set(training.filter(row=>row.session_type==='rehab').map(row=>text(row.performed_on)));
   const healthOverlap=reconcileHealthWorkout(training.map(row=>({id:text(row.id),performed_on:text(row.performed_on)})),active('health_exercise_sessions').map(row=>({id:text(row.id),local_date:text(row.started_at)&&!Number.isNaN(Date.parse(text(row.started_at)))?fovynDateKey(window.timeZone,new Date(text(row.started_at))):text(row.local_date),possible_training_overlap:row.possible_training_overlap===true,exercise_type:number(row.exercise_type)??undefined,exercise_label:text(row.exercise_label)})));
-  const categoryAt=(key:string,date:string):WeeklyCategory|undefined=>{
-    const version=active('weekly_goal_versions').filter(row=>text(row.effective_week)<=date).sort((a,b)=>text(b.effective_week).localeCompare(text(a.effective_week)))[0];
-    const categories=Array.isArray(version?.categories)?version.categories as WeeklyCategory[]:weeklyDefaults;
-    return categories.find(c=>c.key===key)??weeklyDefaults.find(c=>c.key===key);
-  };
+  const versions=active('weekly_goal_versions').filter(row=>Array.isArray(row.categories)) as unknown as GoalVersion[];
+  const categoryAt=(key:string,date:string)=>categoryForWeek(versions,date,key);
   function fact(source:ActivitySource,row:ProjectionRow,properties:Pick<ActivityFact,'module'|'title'|'detail'|'categoryKey'|'quantity'|'unit'|'measurements'> & Partial<ActivityFact>,instant?:unknown,date?:unknown){
     const sourceId=text(row.id),dateKey=text(date)||(text(instant)&&!Number.isNaN(Date.parse(text(instant)))?fovynDateKey(window.timeZone,new Date(text(instant))):'');
     if(!sourceId||!validDateKey(dateKey)||dateKey<window.startDate||dateKey>=window.endDateExclusive)return;
     const timeKnown=Boolean(text(instant)&&!Number.isNaN(Date.parse(text(instant))));
     const occurredAt=timeKnown?new Date(text(instant)).toISOString():fovynDateInstant(dateKey,window.timeZone,12).toISOString();
-    projected.push({source,sourceId,identity:sourceIdentity(source,sourceId),ownerId:text(row.owner_id)||null,occurredAt,dateKey,timeKnown,corrected:Boolean(row.corrected_at),...properties});
+    // A user-defined historical binding may use a category ID different
+    // from the source's display-name alias. Preserve one fact and expose
+    // only explicitly configured aliases (never infer a goal from its name).
+    const weeklyCategoryKeys=properties.sourceDefinitionId?versions.filter(v=>v.effective_week<=dateKey).sort((a,b)=>b.effective_week.localeCompare(a.effective_week))[0]?.categories.filter(c=>c.sourceBinding?.source===source&&c.sourceBinding.id===properties.sourceDefinitionId).map(c=>c.key):undefined;
+    projected.push({source,sourceId,identity:sourceIdentity(source,sourceId),ownerId:text(row.owner_id)||null,occurredAt,dateKey,timeKnown,corrected:Boolean(row.corrected_at),...properties,...(weeklyCategoryKeys?.length?{weeklyCategoryKeys}:{})});
   }
   const measureDuration=(value:number|null,measurements:ActivityFact['measurements'])=>{if(value!=null)measurements.durationMinutes=value;};
   const measureDistance=(value:number|null,measurements:ActivityFact['measurements'])=>{if(value!=null)measurements.distanceKm=value;};

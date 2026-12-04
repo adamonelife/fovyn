@@ -18,7 +18,7 @@ export default function TrackHub({
   openReading,
   openWeekly,
   initialTrainingId,
-  section='Log',selectView,openTraining,openHistory:openSourceRecord,onQuickLogHandled,
+  section='Log',selectView,openTraining,openHistory:openSourceRecord,onQuickLogHandled,openCapture,
 }: {
   onFirstSetupComplete?: () => Promise<void> | void;
   initialView?: LogView;
@@ -38,6 +38,7 @@ export default function TrackHub({
   openTraining?:()=>void;
   openHistory?:(item:HistoryItem)=>void;
   onQuickLogHandled?:()=>void;
+  openCapture?:()=>void;
 } = {}) {
   const [view, setView] = useState<LogView>(
     onFirstSetupComplete ? "manage" : (editTarget?.view ?? initialView),
@@ -139,7 +140,7 @@ export default function TrackHub({
         view={view}
         section={section}
         select={chooseView}
-        openPicker={()=>setPickerSignal(value=>value+1)}
+        openPicker={openCapture??(()=>setPickerSignal(value=>value+1))}
         query={query}
         setQuery={setQuery}
       >
