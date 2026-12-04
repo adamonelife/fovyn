@@ -1,12 +1,13 @@
 import type { Session } from "@supabase/supabase-js";
+import './recovery-programmes.css';
 import { useEffect, useMemo, useState } from "react";
-import { Calculator, Check, HeartPulse, MoreHorizontal, Plus, Timer, Trophy, X } from "lucide-react";
+import { Calculator, Check, HeartPulse, MoreHorizontal, Plus, Timer, Trophy, X, BookOpen, Dumbbell, ChevronRight, CalendarDays } from "lucide-react";
 import { loadWorkoutWithCache } from "./workoutReadCache";
-import ExerciseLibrary from './ExerciseLibrary';
-import TrainingTemplates from './TrainingTemplates';
-import GymManager from './GymManager';
+import {ExerciseLibrary,TrainingTemplates,GymManager,PersonalBests,E1RMCalculator,TrainingHistorySheet,RouteBoundary} from './lazyRoutes';
 import UnifiedExercisePicker from './UnifiedExercisePicker';
-import PersonalBests,{E1RMCalculator} from './PersonalBests';
+import {subscribeActivityChanges} from './activityInvalidation';
+import {backRequestEvent} from './v24Navigation';
+import {DialogLayer} from './ui';
 import {loadStrengthSets} from './strengthRepository';
 import type {StrengthPBEvent,StrengthSet} from './strengthDomain';
 import {liveSetKey,liveWorkoutBests,savedWorkoutBestNames,type LiveStrengthSet} from './liveWorkoutStrength';
@@ -67,22 +68,26 @@ function TrainingRestControl({seconds,setSeconds,start}:{seconds:string;setSecon
 export default function WorkoutModule({
   close,
   onSaved,
+  embedded=false,ownerId,initialTrainingId,onInitialTrainingHandled,openHistory,
 }: {
   close: () => void;
   onSaved: (t: string, v: string) => void;
+  embedded?:boolean;ownerId?:string;initialTrainingId?:string;onInitialTrainingHandled?:()=>void;openHistory?:()=>void;
 }) {
   const [session, setSession] = useState<Session | null>(),
     [email, setEmail] = useState(""),
     [password, setPassword] = useState(""),
     [error, setError] = useState("");
   useEffect(() => {
+    if(ownerId)return;
     supabase?.auth.getSession().then((x) => setSession(x.data.session));
     const { data } = supabase!.auth.onAuthStateChange((_e, s) => setSession(s));
     return () => data.subscription.unsubscribe();
-  }, []);
-  if (!session)
+  }, [ownerId]);
+  const owner=ownerId??session?.user.id;
+  if (!owner)
     return (
-      <div className="sheet-shade">
+      <DialogLayer title="Training sign in" close={close}>
         <section className="workout-auth">
           <button className="sheet-close" onClick={close} aria-label="Close">
             <X />
@@ -114,11 +119,12 @@ export default function WorkoutModule({
             Sign in
           </button>
         </section>
-      </div>
+      </DialogLayer>
     );
-  return <Start key={session.user.id} close={close} onSaved={onSaved} />;
+  return <Start key={owner} ownerId={owner} embedded={embedded} close={close} onSaved={onSaved} initialTrainingId={initialTrainingId} onInitialTrainingHandled={onInitialTrainingHandled} openHistory={openHistory}/>;
 }
 function Start(p: {
+  ownerId:string;embedded?:boolean;initialTrainingId?:string;onInitialTrainingHandled?:()=>void;openHistory?:()=>void;
   close: () => void;
   onSaved: (t: string, v: string) => void;
 }) {
@@ -139,23 +145,69 @@ function Start(p: {
     [gymId,setGymId]=useState(''),
     [templatesOpen,setTemplatesOpen]=useState(false),
     [pending, setPending] = useState(0),
-    [queueError, setQueueError] = useState('');
+    [queueError, setQueueError] = useState(''),
+    [templateError,setTemplateError]=useState(''),[templatesLoading,setTemplatesLoading]=useState(true),
+    [recent,setRecent]=useState<{id:string;performed_on:string;workout_type:string;variant:string;duration_min:number|null}[]>(),[recentError,setRecentError]=useState(''),[trainingRecord,setTrainingRecord]=useState<string|undefined>(p.initialTrainingId);
+  const loadTemplates=()=>{setTemplatesLoading(true);setTemplateError('');return listTemplates().then(setTemplates).catch(error=>setTemplateError(error instanceof Error?error.message:'Could not load workout templates')).finally(()=>setTemplatesLoading(false))};
+  useEffect(()=>{if(p.initialTrainingId){setTrainingRecord(p.initialTrainingId);p.onInitialTrainingHandled?.()}},[p.initialTrainingId]);
+  useEffect(()=>{
+    if(!p.embedded)return;
+    let active=true;
+    const load=async()=>{try{const result=await supabase.from('training_sessions').select('id,performed_on,workout_type,variant,duration_min').eq('owner_id',p.ownerId).order('performed_on',{ascending:false}).order('id',{ascending:false}).limit(5);if(result.error)throw result.error;if(active){setRecent((result.data??[]) as typeof recent);setRecentError('')}}catch(reason){if(active)setRecentError(reason instanceof Error?reason.message:'Could not load recent workouts')}};
+    void load();const unsubscribe=subscribeActivityChanges(()=>{void load()},['training_sessions']);return()=>{active=false;unsubscribe()};
+  },[p.embedded,p.ownerId]);
   useEffect(() => {
-    listTemplates().then(setTemplates);
+    void loadTemplates();
     loadGymContext().then(x=>{setGyms(x.gyms);setGymId(x.selectedGymId??x.gyms[0]?.id??'')}).catch(e=>setQueueError(e.message));
     let active = true;
     queuedWorkouts().then(items => { if (active) setPending(items.length); }).catch(error => { if (active) setQueueError(error instanceof Error ? error.message : 'Could not read local workout drafts.'); });
     return () => { active = false; };
   }, []);
-  if (choice) return <Editor {...choice} {...p} />;
-  if(pbOpen)return <PersonalBests close={()=>setPbOpen(false)}/>;
-  if(libraryOpen)return <ExerciseLibrary close={()=>{setLibraryOpen(false);listTemplates().then(setTemplates)}}/>;
-  if(gymManagerOpen)return <GymManager close={()=>{setGymManagerOpen(false);loadGymContext().then(x=>{setGyms(x.gyms);setGymId(x.selectedGymId??x.gyms[0]?.id??'')})}}/>;
-  if(templatesOpen)return <TrainingTemplates close={()=>{setTemplatesOpen(false);listTemplates().then(setTemplates)}} onStart={template=>setChoice({type:template.type,variant:template.variant,manual:false,templateId:template.id,templateName:template.name})}/>;
+  useEffect(()=>{
+    if(choice||(!pbOpen&&!libraryOpen&&!gymManagerOpen&&!templatesOpen&&!trainingRecord))return;
+    const back=(event:Event)=>{if(event.defaultPrevented)return;event.preventDefault();if(trainingRecord)setTrainingRecord(undefined);else if(pbOpen)setPbOpen(false);else if(libraryOpen)setLibraryOpen(false);else if(gymManagerOpen)setGymManagerOpen(false);else setTemplatesOpen(false)};
+    window.addEventListener(backRequestEvent,back);return()=>window.removeEventListener(backRequestEvent,back);
+  },[choice,pbOpen,libraryOpen,gymManagerOpen,templatesOpen,trainingRecord]);
+  const closeEditor=()=>{if(p.embedded){setChoice(undefined);void loadTemplates()}else p.close()};
+  if (choice) return <Editor {...choice} {...p} close={closeEditor} />;
+  if(pbOpen)return <RouteBoundary routeKey="personal-bests" close={()=>setPbOpen(false)}><PersonalBests close={()=>setPbOpen(false)}/></RouteBoundary>;
+  if(libraryOpen)return <RouteBoundary routeKey="exercise-library" close={()=>setLibraryOpen(false)}><ExerciseLibrary close={()=>{setLibraryOpen(false);void loadTemplates()}}/></RouteBoundary>;
+  if(gymManagerOpen)return <RouteBoundary routeKey="gym-manager" close={()=>setGymManagerOpen(false)}><GymManager close={()=>{setGymManagerOpen(false);loadGymContext().then(x=>{setGyms(x.gyms);setGymId(x.selectedGymId??x.gyms[0]?.id??'')})}}/></RouteBoundary>;
+  if(templatesOpen)return <RouteBoundary routeKey="training-templates" close={()=>setTemplatesOpen(false)}><TrainingTemplates close={()=>{setTemplatesOpen(false);void loadTemplates()}} onStart={template=>{setTemplatesOpen(false);setChoice({type:template.type,variant:template.variant,manual:false,templateId:template.id,templateName:template.name,gymId,gymName:gyms.find(g=>g.id===gymId)?.name})}}/></RouteBoundary>;
+  if(p.embedded)return <section className="page-wrap v24-training-landing">
+    <header><h1>Training</h1></header>
+    <div className="gym-selector"><label>Gym<select value={gymId} onChange={async e=>{
+      const previous=gymId,next=e.target.value;setGymId(next);
+      try{await selectGym(next)}catch(error){setGymId(previous);setQueueError(error instanceof Error?error.message:'Could not select gym')}
+    }}>{gyms.length===0&&<option value="">No gym selected</option>}{gyms.map(g=><option key={g.id} value={g.id}>{g.name}</option>)}</select></label></div>
+    {queueError&&<p role="alert" className="goal-error">{queueError}</p>}
+    {pending>0&&<p className="v24-training-notice" role="status">{pending} preserved workout draft{pending===1?'':'s'} on this device. Not confirmed uploaded; replay is paused.</p>}
+    <button className="manual-workout" type="button" onClick={()=>setChoice({type:'Manual',variant:'Custom',manual:true,gymId,gymName:gyms.find(g=>g.id===gymId)?.name})}><Plus size={22}/><span><b>Start workout</b><small>Manual workout</small></span><ChevronRight/></button>
+    <section><h2>Saved programmes</h2>
+      {templatesLoading&&<p role="status" className="v24-training-notice">Loading programmes…</p>}
+      {templateError&&<p role="alert" className="goal-error">{templateError} <button type="button" onClick={()=>void loadTemplates()}>Retry</button></p>}
+      <div className="template-grid">{templates.map(t=><button type="button" key={t.id} onClick={()=>setChoice({type:t.type,variant:t.variant,manual:false,templateId:t.id,templateName:t.name,gymId,gymName:gyms.find(g=>g.id===gymId)?.name})}><b>{t.name}</b><span>{t.exerciseCount} exercise{t.exerciseCount===1?'':'s'}</span></button>)}</div>
+      {!templatesLoading&&!templateError&&templates.length===0&&<p className="v24-training-empty">No saved programmes. <button type="button" onClick={()=>setTemplatesOpen(true)}>Create template</button></p>}
+    </section>
+    <section className="v24-training-recent"><h2>Recent workouts</h2>
+      {recentError&&<p role="alert" className="goal-error">{recentError}</p>}
+      {!recent&&!recentError&&<p role="status">Loading recent workouts…</p>}
+      {recent?.map(row=><button type="button" key={row.id} onClick={()=>setTrainingRecord(row.id)}><Dumbbell size={20}/><span><strong>{row.workout_type} {row.variant}</strong><small>{row.performed_on}{row.duration_min!=null?` · ${row.duration_min} min`:''}</small></span><ChevronRight size={18}/></button>)}
+      {recent?.length===0&&<p className="v24-training-empty">No workout history yet.</p>}
+      {p.openHistory&&<button type="button" onClick={p.openHistory}><CalendarDays size={18}/><span>View full history</span><ChevronRight size={18}/></button>}
+    </section>
+    <section><h2>Training tools</h2><div className="v24-training-tools">
+      <button type="button" onClick={()=>setPbOpen(true)}><Trophy size={20}/> Personal Bests</button>
+      <button type="button" onClick={()=>setLibraryOpen(true)}><BookOpen size={20}/> Exercise Library</button>
+      <button type="button" onClick={()=>setChoice({type:'Recovery',variant:'Programme',manual:true,gymId,gymName:gyms.find(g=>g.id===gymId)?.name})}><HeartPulse size={20}/> Recovery workout</button>
+    </div></section>
+    <details className="v24-admin"><summary>Manage training</summary><div className="v24-training-tools"><button type="button" onClick={()=>setGymManagerOpen(true)}>Manage gyms</button><button type="button" onClick={()=>setTemplatesOpen(true)}>Manage templates</button></div><p className="v24-training-notice">Automatic offline replay is paused while safe retries are prepared. Existing drafts are preserved on this device.</p></details>
+    {trainingRecord&&<RouteBoundary routeKey={trainingRecord} close={()=>setTrainingRecord(undefined)}><TrainingHistorySheet id={trainingRecord} close={()=>setTrainingRecord(undefined)} saved={()=>setTrainingRecord(undefined)}/></RouteBoundary>}
+  </section>;
   return (
-    <div className="sheet-shade">
+    <DialogLayer title="Start a workout" close={p.close}>
       <section className="workout-start">
-        <button className="sheet-close" onClick={p.close}>
+        <button className="sheet-close" onClick={p.close} aria-label="Close training">
           <X />
         </button>
         <p className="eyebrow">START A WORKOUT</p>
@@ -191,7 +243,7 @@ function Start(p: {
         </div>
         {templates.length===0&&<div className="ui-empty"><p>No workout templates yet.</p><button className="soft-button" onClick={()=>setTemplatesOpen(true)}>Create Template</button></div>}
       </section>
-    </div>
+    </DialogLayer>
   );
 }
 function Editor({
@@ -251,7 +303,23 @@ function Editor({
       volume: number;
       pbs: string[];
       offline: boolean;
-    }>(),[templateDraft,setTemplateDraft]=useState(''),[templateSaved,setTemplateSaved]=useState(false);
+    }>(),[templateDraft,setTemplateDraft]=useState(''),[templateSaved,setTemplateSaved]=useState(false),[backNotice,setBackNotice]=useState(false);
+  useEffect(()=>{
+    const back=(event:Event)=>{
+      if(event.defaultPrevented)return;event.preventDefault();
+      if(calculatorOpen){setCalculatorOpen(false);return}
+      if(add||replace!==null){setAdd(false);setReplace(null);return}
+      if(summary){close();return}
+      setBackNotice(true);
+    };
+    window.addEventListener(backRequestEvent,back);return()=>window.removeEventListener(backRequestEvent,back);
+  },[add,replace,calculatorOpen,summary,close]);
+  useEffect(()=>{
+    // The full-screen logger should not leave a focusable navigation behind it.
+    const navigation=Array.from(document.querySelectorAll<HTMLElement>('.v24-navigation,.v24-rail'));
+    const previous=navigation.map(node=>node.inert);navigation.forEach(node=>node.inert=true);
+    return()=>navigation.forEach((node,index)=>node.inert=previous[index]);
+  },[]);
   useEffect(() => {
     try {
       const settings = JSON.parse(
@@ -498,6 +566,7 @@ function Editor({
           </label>
         ))}
       </section>
+      {backNotice&&<div className="v24-back-notice" role="status">Your workout is still open. Continue logging or use Close workout when you’re finished.<button type="button" onClick={()=>setBackNotice(false)}>Dismiss</button></div>}
       {type==='Recovery'&&recovery&&<section className="recovery-workout-controls"><label>Recovery programme<input value={recovery.programme.name} readOnly/></label><label>Stage<select value={recoveryStageId} onChange={event=>setRecoveryStageId(event.target.value)}>{recovery.stages.filter(stage=>stage.implemented).map(stage=><option value={stage.id} key={stage.id}>{stage.stage_number}. {stage.name}</option>)}</select></label><button type="button" className="soft-button" onClick={addRecoveryStage}>Add stage exercises</button></section>}
       {rest > 0 && (
         <button className="rest-floating" onClick={() => setRest(0)}>
@@ -636,11 +705,12 @@ function Editor({
         <Check /> Finish & save
       </button>
       {(add || replace !== null) && (
-        <div className="library-modal">
+        <DialogLayer title="Exercise library" className="library-modal" close={()=>{setAdd(false);setReplace(null)}}>
           <section>
             <header>
               <h2>Exercise library</h2>
               <button
+                aria-label="Close exercise picker"
                 onClick={() => {
                   setAdd(false);
                   setReplace(null);
@@ -652,9 +722,9 @@ function Editor({
             {replace!==null&&<label className="save-gym-preference"><input type="checkbox" checked={savePreference} onChange={e=>setSavePreference(e.target.checked)}/> Always use this variation at {gymName??'this gym'}</label>}
             <UnifiedExercisePicker gymId={gymId} requiredFamilyId={replace===null?undefined:items[replace]?.exercise.movementFamilyId??undefined} onClose={()=>{setAdd(false);setReplace(null)}} renderPersonal={query=>{const terms=normalizeExerciseReference(query).split(' ').filter(Boolean);const results=library.filter(e=>terms.every(term=>normalizeExerciseReference([e.exerciseName,e.variationLabel,e.familyName,e.equipment,...(e.aliases??[])].join(' ')).includes(term))).filter(e=>replace===null||!items[replace]?.exercise.movementFamilyId||e.movementFamilyId===items[replace].exercise.movementFamilyId).sort((a,b)=>rankExercise(b,{gymId,familyId:replace===null?undefined:items[replace]?.exercise.movementFamilyId??undefined,query})-rankExercise(a,{gymId,familyId:replace===null?undefined:items[replace]?.exercise.movementFamilyId??undefined,query}));return <div className="existing-variations"><h4>Personal exercises</h4>{results.slice(0,query?30:12).map(e=><button type="button" key={e.exerciseId} onClick={()=>choose(e)}><span><b>{e.exerciseName}</b><small>{e.gymAvailable?'Available here · ':''}{e.familyName??formatDisplayLabel(e.group)} · {formatDisplayLabel(e.resistanceType??e.equipment??'other')}</small></span></button>)}{!results.length&&<p className="movement-helper">No matching personal exercises.</p>}{results.length>(query?30:12)&&<p className="movement-helper">Refine your search to see more personal exercises.</p>}</div>}} onDone={async row=>{try{const fresh=await loadWorkout(type,variant,true,undefined,gymId);setLibrary(fresh.exercises);const made=fresh.exercises.find(x=>x.profileId===row.id);if(!made)throw new Error('Exercise saved, but could not be loaded into this workout. Try reopening Add Exercise.');choose(made)}catch(reason){setError(reason instanceof Error?reason.message:'Unable to add exercise')}}}/>
           </section>
-        </div>
+        </DialogLayer>
       )}
-      {calculatorOpen&&<E1RMCalculator onClose={()=>setCalculatorOpen(false)}/>}
+      {calculatorOpen&&<RouteBoundary routeKey="e1rm" close={()=>setCalculatorOpen(false)}><E1RMCalculator onClose={()=>setCalculatorOpen(false)}/></RouteBoundary>}
     </div>
   );
 }

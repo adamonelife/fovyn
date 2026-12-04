@@ -1,3 +1,4 @@
+import {DialogLayer} from './ui';
 import {useEffect,useRef,useState} from 'react';
 import {supabase} from './supabase';
 import {loadBooks,saveBook,type Book,type BookInput} from './weeklyRepository';
@@ -31,10 +32,10 @@ export default function BookCatalogue({ownerId,isTest,books,onClose,onManual,onS
   if(findDuplicate(await loadBooks(ownerId),draft))throw new Error('This book is already in your library. No duplicate was added.');
   await saveBook(ownerId,isTest,draft);await onSaved();
  }catch(e){setError((e as Error).message||'Could not save book')}finally{lock.current=false;setSaving(false)}};
- return <div className="sheet-shade"><section className="goal-sheet weekly-form book-catalogue" role="dialog" aria-modal="true" aria-label="Find a book">
- <button className="sheet-close" type="button" aria-label="Close" onClick={onClose} disabled={saving}>×</button>
+ return <DialogLayer title={work?"Choose edition":"Find a book"} close={onClose} busy={saving}><section className="goal-sheet weekly-form book-catalogue">
+ <button className="sheet-close" type="button" aria-label="Close book search" onClick={onClose} disabled={saving}>×</button>
  <h2>{work?'Choose edition':'Find a book'}</h2>
- {!work?<><form className="book-catalogue-search" onSubmit={e=>{e.preventDefault();search()}}><label>Title, author or ISBN<input autoFocus value={query} maxLength={160} onChange={e=>setQuery(e.target.value)} placeholder="e.g. The Goal, Goldratt or ISBN"/></label><button className="save-record" disabled={busy||query.trim().length<2}>Search</button></form>
+ {!work?<><form className="book-catalogue-search" onSubmit={e=>{e.preventDefault();search()}}><label>Title, author or ISBN<input type="search" data-dialog-initial-focus value={query} maxLength={160} onChange={e=>setQuery(e.target.value)} placeholder="e.g. The Goal, Goldratt or ISBN"/></label><button className="save-record" disabled={busy||query.trim().length<2}>Search</button></form>
  {busy&&<p role="status">Searching Open Library…</p>}{searched&&!busy&&!results.length&&!error&&<p>No matches. Try another search or add manually.</p>}
  <div className="book-catalogue-results">{results.map(w=><button type="button" className="catalogue-result" key={w.workId} onClick={()=>chooseWork(w)}><Cover url={w.coverUrl}/><span><b>{w.title}</b><small>{w.author||'Author unknown'}{w.year?' · '+w.year:''}</small>{findDuplicate(books,toBookDraft(w,undefined,'want','unknown','',null))&&<small>Already in your library</small>}</span><span aria-hidden="true">›</span></button>)}</div>
  </>:<>
@@ -54,5 +55,5 @@ export default function BookCatalogue({ownerId,isTest,books,onClose,onManual,onS
  {error&&<p role="alert" className="weekly-error">{error}</p>}
  <button type="button" className="soft-button" onClick={onManual} disabled={saving}>Add manually</button>
  <small>Book data provided by <a href="https://openlibrary.org" target="_blank" rel="noreferrer">Open Library</a>. Search is on demand; existing library entries remain available offline from the provider.</small>
- </section></div>
+ </section></DialogLayer>
 }

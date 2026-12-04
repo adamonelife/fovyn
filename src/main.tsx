@@ -1,5 +1,5 @@
 // @ts-nocheck
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import './i18n';
 import { createRoot } from "react-dom/client";
 import {
@@ -56,49 +56,26 @@ import "./auth.css";
 import "./clearing.css";
 import "./groves.css";
 import "./all-log.css";
-import "./notes.css";
 import "./sleep.css";
 import "./activity.css";
 import "./nutrition.css";
 import "./money.css";
-import "./hobbies.css";
 import "./routines.css";
 import "./universal-log.css";
 import "./ui.css";
 import "./shared-ui.css";
-import "./history-management.css";
-import "./recovery-programmes.css";
-import "./forest-lab-qa.css";
-import "./forest-hero.css";
-import "./forest-overview.css";
-import "./forest-clearing.css";
-import "./forest-nursery.css";
-import "./forest-health.css";
-import "./forest-grounding.css";
-import "./tree-scale-lab.css";
-import "./forest-resilience.css";
-import "./forest-responsive.css";
-import "./forest-renderer-fixes.css";
 import "./guidance.css";
-import WorkoutModule from "./WorkoutModule";
-import GoalsModule from "./GoalsModule";
-import PersonalPlanModule from "./PersonalPlanModule";
-import WeeklyModule from "./WeeklyModule";
-import ReadingModule from "./ReadingModule";
+import "./v24.css";
+import {WorkoutModule,GoalsModule,PersonalPlanModule,WeeklyModule,ReadingModule,SettingsModule,SuperAdminSettings,TrackHub,HistoryHub,SearchOverlayLive,ForestOverview,ForestLabQA,ForestPresentationGate,RouteBoundary,preloadRoute} from './lazyRoutes';
 import { activePresentation as productPresentation } from "./adam/presentation";
-import SettingsModule from "./SettingsModule";
-import SuperAdminSettings from "./SuperAdminSettings";
-import TrackHub, { type LogEditTarget } from "./TrackHub";
+import type { LogEditTarget } from "./TrackHub";
 import type { LogView } from "./LogShell";
 import type { HistoryItem } from "./historyRepository";
 import type { ActivityFact } from "./activityProjection";
 import HomeModule from "./HomeModule";
-import HistoryHub from "./HistoryHub";
-import SearchOverlayLive from "./SearchOverlay";
 import AuthHome from "./AuthHome";
 import AuthVerification from "./AuthVerification";
 import Guidance from "./Guidance";
-import ForestOverview from "./ForestOverview";
 import { authRecoveryRequested, getNativeSavedSessionState, nativeAuthActive, supabase } from "./supabase";
 import { authDiagnostic, authDiagnosticMessage, reportAuthDiagnostic, restoreAuthSession, withAuthDeadline, type AuthDiagnosticCode } from "./authStartup";
 import { loadHealthSettings, requestHealthSync } from "./healthRepository";
@@ -119,8 +96,8 @@ import {
   TrackingRecord,
 } from "./modules";
 import { exportPayload, goalSets, reviews } from "./planning";
-
-const ForestLabQA=React.lazy(()=>import("./ForestLabQA"));
+import {ModuleNavigation,ModuleDirectory,useModuleShortcuts} from './ModuleNavigation';
+import {defaultNavigationEntry,initialLogView,navigationHistoryState,offerBackRequest,pageForLogView,restoreNavigationHistory,type ModulePage,type NavigationEntry} from './v24Navigation';
 
 class ForestErrorBoundary extends React.Component<{children:React.ReactNode;close:()=>void},{error:Error|null}>{
   state={error:null};
@@ -129,17 +106,7 @@ class ForestErrorBoundary extends React.Component<{children:React.ReactNode;clos
   render(){if(!this.state.error)return this.props.children;return <div className="forest-overview-shade" role="alert"><section className="forest-overview forest-safe-failure"><div><span>MY FOREST</span><h1>Your Forest could not open.</h1><p>Your data is safe. Close this view and try again.</p><button onClick={this.props.close}>Return Home</button><button onClick={()=>location.reload()}>Reload Fovyn</button></div></section></div>;}
 }
 
-type Page = "Home" | "Log" | "Goals" | "Plan" | "Weekly" | "Reading" | "History" | "Account";
-const nav: { name: Page; icon: typeof Home }[] = [
-  { name: "Home", icon: Home },
-  { name: "Log", icon: Activity },
-  { name: "Goals", icon: Target },
-  { name: "Plan", icon: CalendarDays },
-  { name: "Weekly", icon: CalendarDays },
-  { name: "Reading", icon: BookOpen },
-  { name: "History", icon: History },
-  { name: "Account", icon: UserRound },
-];
+type Page=ModulePage;
 
 function Mark() {
   return (
@@ -1755,8 +1722,7 @@ function ForestLab({ close }: { close: () => void }) {
 }
 
 function App() {
-  const [page, setPage] = useState<Page>("Home");
-  const [mobileMore,setMobileMore]=useState(false);
+  const [page, setRoutePage] = useState<Page>("Home");
   const [logView, setLogView] = useState<LogView>("all");
   const [logEditTarget, setLogEditTarget] = useState<LogEditTarget>();
   const [logQuery, setLogQuery] = useState("");
@@ -1764,7 +1730,6 @@ function App() {
   const [weeklyTarget,setWeeklyTarget]=useState<{id?:string;date?:string}>();
   const [readingTarget,setReadingTarget]=useState<{id?:string;date?:string}>();
   const [trainingTarget,setTrainingTarget]=useState<string>();
-  useEffect(()=>{if(trainingTarget)setTrainingTarget(undefined)},[trainingTarget]);
   useEffect(()=>{if(page!=='Weekly')setWeeklyTarget(undefined);if(page!=='Reading')setReadingTarget(undefined)},[page]);
   const [goalTrackerId, setGoalTrackerId] = useState("");
   const [planGoalId,setPlanGoalId]=useState<string>();
@@ -1780,6 +1745,57 @@ function App() {
   const [startupError,setStartupError] = useState<AuthDiagnosticCode|null>(null);
   const [superAdmin, setSuperAdmin] = useState(false);
   const [dataContext, setDataContextState] = useState<DataContext>(getDataContext());
+  const [shortcuts,setShortcuts]=useModuleShortcuts(session?.user?.id??'');
+  const navScope=session?.user?.id?`${session.user.id}:${dataContext}`:'';
+  const routeRef=useRef<{scope:string;key:string;entry:NavigationEntry}|null>(null);
+  const previousScopeRef=useRef('');
+  const restoringRoute=useRef(false);
+  const scrollPositions=useRef(new Map<string,number>());
+  const setPage=(next:Page)=>{
+    if(routeRef.current){scrollPositions.current.set(routeRef.current.key,window.scrollY);while(scrollPositions.current.size>50)scrollPositions.current.delete(scrollPositions.current.keys().next().value);}
+    setRoutePage(next);
+  };
+  // Browser history carries only UI navigation state, never a copy of module data.
+  // Explicit record identifiers remain session-scoped, and are not exposed in URLs.
+  const logRoute=['Log','Nutrition','Finance','Recovery','Activities'].includes(page);
+  const routeEntry:NavigationEntry={page,logView:logRoute?logView:initialLogView(page),logQuery:logRoute?logQuery:'',logHabitId:logRoute?logHabitId:'',logEditTarget:logRoute&&page===pageForLogView(logEditTarget?.view??'all')?logEditTarget:undefined,weeklyTarget:page==='Weekly'?weeklyTarget:undefined,readingTarget:page==='Reading'?readingTarget:undefined};
+  const routeKey=JSON.stringify(routeEntry);
+  const currentRoute=useRef(routeEntry);currentRoute.current=routeEntry;
+  useEffect(()=>{
+    if(!navScope){if(routeRef.current){setRoutePage('Home');setLogView('all');setLogQuery('');setLogHabitId('');setLogEditTarget(undefined);setWeeklyTarget(undefined);setReadingTarget(undefined);setTrainingTarget(undefined);setQuickLogSignal(0);setOpenTraining(0);scrollPositions.current.clear()}routeRef.current=null;return}
+    const initial=!routeRef.current||routeRef.current.scope!==navScope;
+    if(initial){
+      if(previousScopeRef.current&&previousScopeRef.current!==navScope){setPage('Home');setLogEditTarget(undefined);setLogView('all');setLogQuery('');setLogHabitId('');setWeeklyTarget(undefined);setReadingTarget(undefined);setTrainingTarget(undefined);setQuickLogSignal(0);setOpenTraining(0);scrollPositions.current.clear();restoringRoute.current=true;}
+      previousScopeRef.current=navScope;
+      const entry=restoringRoute.current?defaultNavigationEntry():routeEntry;
+      routeRef.current={scope:navScope,key:JSON.stringify(entry),entry};
+      window.history.replaceState(navigationHistoryState(navScope,entry),'');
+      return;
+    }
+    if(routeRef.current.key!==routeKey){
+      if(!restoringRoute.current){window.history.pushState(navigationHistoryState(navScope,routeEntry),'');}
+      const scroll=scrollPositions.current.get(routeKey)??0;
+      routeRef.current={scope:navScope,key:routeKey,entry:routeEntry};
+      restoringRoute.current=false;
+      requestAnimationFrame(()=>window.scrollTo(0,scroll));
+    }else restoringRoute.current=false;
+  },[navScope,routeKey]);
+  useEffect(()=>{
+    if(!navScope)return;
+    const previousScrollRestoration=window.history.scrollRestoration;window.history.scrollRestoration='manual';
+    const pop=(event:PopStateEvent)=>{
+      if(offerBackRequest()){
+        window.history.pushState(navigationHistoryState(navScope,currentRoute.current),'');return;
+      }
+      const next=event.state?.fovyn;
+      const entry=restoreNavigationHistory(event.state,navScope);
+      scrollPositions.current.set(routeRef.current?.key??'',window.scrollY);
+      restoringRoute.current=true;setPage(entry.page);setLogView(entry.logView??initialLogView(entry.page));setLogQuery(entry.logQuery??'');setLogHabitId(entry.logHabitId??'');setLogEditTarget(entry.logEditTarget);setWeeklyTarget(entry.weeklyTarget);setReadingTarget(entry.readingTarget);setTrainingTarget(undefined);setQuickLogSignal(0);setOpenTraining(0);setSearch(false);
+      if(next?.scope!==navScope)window.history.replaceState(navigationHistoryState(navScope,entry),'');
+    };
+    window.addEventListener('popstate',pop);
+    return()=>{window.removeEventListener('popstate',pop);window.history.scrollRestoration=previousScrollRestoration};
+  },[navScope]);
   useEffect(() => {
     let active=true, restored=false, rechecking=false;
     let subscription:{unsubscribe:()=>void}|undefined;
@@ -1845,6 +1861,13 @@ function App() {
     setOnboarding(true);
     setPage(destination);
   };
+  const chooseModule=(next:Page)=>{
+    setLogEditTarget(undefined);setLogQuery('');setLogHabitId('');setLogView(initialLogView(next));setTrainingTarget(undefined);setOpenTraining(0);setQuickLogSignal(0);setWeeklyTarget(undefined);setReadingTarget(undefined);setPage(next);
+  };
+  const chooseLogView=(next:LogView,target?:LogEditTarget,query='')=>{
+    setOpenTraining(0);setLogEditTarget(target);setLogQuery(query);setLogHabitId('');setLogView(next);setQuickLogSignal(0);setPage(pageForLogView(next));
+  };
+  const openQuickLog=()=>{chooseModule('Log');setQuickLogSignal(value=>value+1)};
   const moduleLogView = (module: string): LogView =>
     module === "medication"
       ? "recovery"
@@ -1854,91 +1877,93 @@ function App() {
   const openConfiguredLog = (module: string, name: string) => {
     if(module==='reading'){setReadingTarget(undefined);setPage('Reading');return;}
     if(module==='weekly'||module==='health'){setWeeklyTarget(undefined);setPage('Weekly');return;}
-    setLogEditTarget(undefined);
-    setLogHabitId("");
-    setOpenTraining(module==='training'?openTraining+1:0);
-    setLogView(moduleLogView(module));
-    setLogQuery(name);
-    setPage("Log");
+    if(module==='training'){chooseModule('Training');return;}
+    chooseLogView(moduleLogView(module),undefined,name);
   };
   const openHomeHabit = (habitId: string) => {
     setLogEditTarget(undefined);
     setLogQuery("");
     setLogHabitId(habitId);
     setLogView("habits");
-    setPage("Log");
+    setPage("Activities");
   };
   const openHistoryRecord = (item?: HistoryItem) => {
     if (!item) {
-      setLogEditTarget(undefined);
-      setLogView("all");
-      setPage("Log");
+      chooseModule('Log');
       return;
     }
-    if(item.kind==='training'){setOpenTraining(0);setLogEditTarget(undefined);setLogView('all');setTrainingTarget(item.id);setPage('Log');return;}
+    if(item.kind==='training'){chooseModule('Training');setTrainingTarget(item.id);return;}
     if(item.kind==='reading'){setReadingTarget({id:item.source==='weekly_activity_entries'?item.id:undefined,date:item.dateKey??item.occurredAt.slice(0,10)});setPage('Reading');return;}
     if(item.kind==='weekly'||(item.kind==='health'&&item.source!=='health_sleep_sessions')){setWeeklyTarget({id:item.kind==='weekly'?item.id:undefined,date:item.dateKey??item.occurredAt.slice(0,10)});setPage('Weekly');return;}
     const view = (
       item.source==='health_sleep_sessions'?'sleep':item.source==='cardio_entries'?'activity':item.logView === "medication" ? "recovery" : (item.logView ?? "all")
     ) as LogEditTarget["view"];
-    setLogEditTarget({
+    chooseLogView(view,{
       view,
       id: item.id,
       date: item.dateKey ?? item.occurredAt.slice(0, 10),
     });
-    setPage("Log");
   };
   const openProjectionRecord=(fact:ActivityFact)=>{
-    if(fact.source==='training_sessions'){setOpenTraining(0);setLogEditTarget(undefined);setLogView('all');setTrainingTarget(fact.sourceId);setPage('Log');return;}
+    if(fact.source==='training_sessions'){chooseModule('Training');setTrainingTarget(fact.sourceId);return;}
     if(fact.source==='weekly_activity_entries'){if(fact.categoryKey==='reading'){setReadingTarget({id:fact.sourceId,date:fact.dateKey});setPage('Reading')}else{setWeeklyTarget({id:fact.sourceId,date:fact.dateKey});setPage('Weekly')}return;}
     if(fact.source==='reading_books'){setReadingTarget({date:fact.dateKey});setPage('Reading');return;}
     if(fact.source==='health_exercise_sessions'||fact.source==='health_daily_summaries'){setWeeklyTarget({date:fact.dateKey});setPage('Weekly');return;}
     const view=fact.source==='health_sleep_sessions'?'sleep':fact.source==='cardio_entries'?'activity':moduleLogView(fact.module);
-    setOpenTraining(0);setLogEditTarget({view,id:fact.sourceId,date:fact.dateKey});setPage('Log');
+    chooseLogView(view,{view,id:fact.sourceId,date:fact.dateKey});
   };
   const openGoalSource=(module:string,id?:string,date?:string,source?:string)=>{
-    if(source==='training_sessions'&&id){setOpenTraining(0);setLogEditTarget(undefined);setLogView('all');setTrainingTarget(id);setPage('Log');return;}
+    if(source==='training_sessions'&&id){chooseModule('Training');setTrainingTarget(id);return;}
     if(module==='reading'){setReadingTarget({id:source==='weekly_activity_entries'?id:undefined,date});setPage('Reading');return;}
     if(module==='weekly'||(module==='health'&&source!=='health_sleep_sessions')){setWeeklyTarget({id:module==='weekly'?id:undefined,date});setPage('Weekly');return;}
     if(!id){openConfiguredLog(module,'');return;}
-    setOpenTraining(0);setLogEditTarget({view:module==='health'?'sleep':source==='cardio_entries'?'activity':moduleLogView(module),id,date:date??new Date().toISOString().slice(0,10)});setPage('Log');
+    const view=module==='health'?'sleep':source==='cardio_entries'?'activity':moduleLogView(module);chooseLogView(view,{view,id,date:date??new Date().toISOString().slice(0,10)});
   };
   const content =
     page === "Home" ? (
       <HomeModule
         ownerId={session.user.id}
         isTest={dataContext === "test"}
-        navigate={setPage}
+        preferredRoutes={shortcuts}
+        navigate={chooseModule}
+        openWeekly={()=>chooseModule('Weekly')}
+        openTraining={()=>chooseModule('Training')}
+        openNutrition={()=>chooseModule('Nutrition')}
+        openReading={()=>chooseModule('Reading')}
+        openLog={openQuickLog}
+        openAccount={()=>chooseModule('Account')}
         beginOnboarding={beginOnboarding}
         openForest={(snapshot) => {setForestSnapshot(snapshot);setForest(true)}}
         openRoutines={() => {
-          setLogEditTarget(undefined);
-          setLogQuery("");
-          setLogHabitId("");
-          setLogView("routines");
-          setPage("Log");
+          chooseLogView('routines');
         }}
         openTracker={openConfiguredLog}
         openHabit={openHomeHabit}
       />
-    ) : page === "Log" ? (
+    ) : page === "Training" ? (
+      <WorkoutModule embedded ownerId={session.user.id} initialTrainingId={trainingTarget} onInitialTrainingHandled={()=>setTrainingTarget(undefined)} close={()=>chooseModule('Home')} onSaved={()=>{}} openHistory={()=>chooseModule('History')}/>
+    ) : logRoute ? (
       <TrackHub
         ownerId={session.user.id}
         isTest={dataContext==='test'}
         openReading={(entryId?:string,date?:string)=>{setReadingTarget({id:entryId,date});setPage('Reading')}}
         openWeekly={(entryId?:string,date?:string)=>{setWeeklyTarget({id:entryId,date});setPage('Weekly')}}
-        key={
+        key={page+':'+(
           logEditTarget
             ? `${logEditTarget.view}-${logEditTarget.id}`
             : `${logView}-${logQuery}-${logHabitId}`
-        }
+        )}
         initialView={logEditTarget?.view ?? logView}
         initialTrainingId={trainingTarget}
         editTarget={logEditTarget}
         initialQuery={logQuery}
         initialHabitId={logHabitId || undefined}
         quickLogSignal={quickLogSignal}
-        openTrainingSignal={openTraining}
+        onQuickLogHandled={()=>setQuickLogSignal(0)}
+        openTraining={()=>chooseModule('Training')}
+        openHistory={openHistoryRecord}
+        selectView={chooseLogView}
+        section={page}
         onFirstSetupComplete={onboarding ? finishOnboarding : undefined}
         onMakeGoal={(trackerId) => { setGoalTrackerId(trackerId); setPage("Goals"); }}
       />
@@ -1956,90 +1981,40 @@ function App() {
     ) : page === "Plan" ? (
       <PersonalPlanModule key={`${session.user.id}:${dataContext}`} ownerId={session.user.id} isTest={dataContext==='test'} openGoal={id=>{setPlanGoalId(id);setPlanCreateGoal(!id);setPage("Goals")}}/>
     ) : page === "Weekly" ? (
-      <WeeklyModule ownerId={session.user.id} isTest={dataContext==='test'} initialEntryId={weeklyTarget?.id} initialDate={weeklyTarget?.date} openActivity={openProjectionRecord} openTraining={()=>{setLogEditTarget(undefined);setLogView('all');setOpenTraining(n=>n+1);setPage('Log')}} openReading={()=>setPage('Reading')}/>
+      <WeeklyModule ownerId={session.user.id} isTest={dataContext==='test'} initialEntryId={weeklyTarget?.id} initialDate={weeklyTarget?.date} openActivity={openProjectionRecord} openTraining={()=>chooseModule('Training')} openReading={()=>chooseModule('Reading')}/>
     ) : page === "Reading" ? (
-      <ReadingModule ownerId={session.user.id} isTest={dataContext==='test'} initialEntryId={readingTarget?.id} initialDate={readingTarget?.date} openWeekly={()=>setPage('Weekly')}/>
+      <ReadingModule ownerId={session.user.id} isTest={dataContext==='test'} initialEntryId={readingTarget?.id} initialDate={readingTarget?.date} openWeekly={()=>chooseModule('Weekly')}/>
     ) : page === "History" ? (
       <HistoryHub openLog={openHistoryRecord} />
+    ) : page === "More" ? (
+      <ModuleDirectory shortcuts={shortcuts} setShortcuts={setShortcuts} select={chooseModule} openSearch={()=>setSearch(true)}/>
     ) : page === "Account" ? (
       <><SettingsModule /><SuperAdminSettings allowed={superAdmin} /></>
     ) : (
       <Placeholder page={page} />
     );
   return (
-    <div className="app" data-fovyn-launch-state="ready">
+    <div className="app v24-shell" data-fovyn-launch-state="ready">
       {import.meta.env.VITE_FOVYN_ENVIRONMENT==='development'&&<div className="development-environment-banner">{import.meta.env.VITE_FOVYN_LOCAL_PREVIEW==='true'?<>LOCAL DISPOSABLE DATABASE · SYNTHETIC ACCOUNTS · Production unchanged <button onClick={()=>supabase.auth.signOut()}>Sign out of local preview</button></>:'DEVELOPMENT · DEV DATA'}</div>}
       {superAdmin&&dataContext==='test'&&<button className="test-mode-banner" onClick={()=>setPage('Account')}>TEST MODE · TEST DATA</button>}
       {dataContext==='real'&&<CyclingDistancePrompt mode="prompt"/>}
-      <aside className="rail">
-        <Mark />
-        <nav>
-          {nav.map((n) => (
-            <button
-              key={n.name}
-              onClick={() => {
-                if (n.name === "Log") {
-                  setOpenTraining(0);
-                  setLogEditTarget(undefined);
-                  setLogQuery("");
-                  setLogHabitId("");
-                  setLogView("all");
-                }
-                setPage(n.name);
-              }}
-              className={page === n.name ? "active" : ""}
-            >
-              <n.icon />
-              <span>{n.name}</span>
-            </button>
-          ))}
-        </nav>
-        <button className="rail-search" onClick={() => setSearch(true)}>
-          <Search />
-          <span>Search</span>
-        </button>
-        {superAdmin&&productPresentation.forest&&<button className="lab-link" onClick={() => setLab(true)}>
-          <FlaskConical />
-          <span>Forest Lab</span>
-        </button>}
-      </aside>
-      <main key={`${session.user.id}:${dataContext}`}><nav className="core-module-navigation" aria-label="Core modules">{([{key:"money",label:"Money"},{key:"nutrition",label:"Nutrition"},{key:"training",label:"Training"},{key:"activity",label:"Activity"},{key:"recovery",label:"Recovery"}] as const).map(item=><button key={item.key} onClick={()=>{setLogEditTarget(undefined);setLogQuery('');setLogHabitId('');setLogView(item.key==='training'?'all':item.key);setPage('Log');if(item.key==='training')setOpenTraining(n=>n+1);else setOpenTraining(0)}}>{item.label}</button>)}</nav>{page==='Plan'||(page==='Goals'&&!productPresentation.forest)?content:<Guidance feature={page.toLowerCase() as "home"|"log"|"goals"|"history"|"account"}>{content}</Guidance>}</main>
-      <button
-        className="add"
-        onClick={() => {
-          setLogEditTarget(undefined);
-          setLogQuery("");
-          setLogHabitId("");
-          setLogView("all");
-          setPage("Log");
-          setQuickLogSignal((value) => value + 1);
-        }}
-        aria-label="Quick Log"
-      >
-        <Plus />
-      </button>
-      {mobileMore&&<div className="mobile-more-panel" role="dialog" aria-label="More Forvyn sections">{nav.filter(n=>!['Home','Weekly','Reading'].includes(n.name)).map(n=><button key={n.name} onClick={()=>{setMobileMore(false);if(n.name==='Log'){setOpenTraining(0);setLogEditTarget(undefined);setLogView('all');setLogQuery('')}setPage(n.name)}}><n.icon size={20}/>{n.name}</button>)}<button onClick={()=>setMobileMore(false)}><X size={18}/>Close</button></div>}
-      <nav className="bottom" aria-label="Main navigation">
-        <button className={page==='Home'?'active':''} onClick={()=>{setMobileMore(false);setPage('Home')}}><Home/><span>Home</span></button>
-        <button onClick={()=>{setMobileMore(false);setLogEditTarget(undefined);setLogQuery('');setLogHabitId('');setLogView('all');setOpenTraining(n=>n+1);setPage('Log')}}><Dumbbell/><span>Training</span></button>
-        <button className={page==='Weekly'?'active':''} onClick={()=>{setMobileMore(false);setPage('Weekly')}}><CalendarDays/><span>Weekly</span></button>
-        <button className={page==='Reading'?'active':''} onClick={()=>{setMobileMore(false);setPage('Reading')}}><BookOpen/><span>Reading</span></button>
-        <button className={page==='Log'&&logView==='nutrition'?'active':''} onClick={()=>{setMobileMore(false);setOpenTraining(0);setLogEditTarget(undefined);setLogQuery('');setLogHabitId('');setLogView('nutrition');setPage('Log')}}><Utensils/><span>Nutrition</span></button>
-        <button className={mobileMore?'active':''} aria-expanded={mobileMore} onClick={()=>setMobileMore(m=>!m)}><MoreHorizontal/><span>More</span></button>
-      </nav>
+      <ModuleNavigation page={page} shortcuts={shortcuts} select={chooseModule} openSearch={()=>setSearch(true)} preload={preloadRoute}/>
+      {superAdmin&&productPresentation.forest&&<button className="lab-link" onClick={() => setLab(true)}><FlaskConical/><span>Forest Lab</span></button>}
+      <main className="v24-main" key={`${session.user.id}:${dataContext}`}><RouteBoundary routeKey={page}>{page==='Plan'||(page==='Goals'&&!productPresentation.forest)?content:<Guidance feature={page.toLowerCase() as "home"|"log"|"goals"|"history"|"account"}>{content}</Guidance>}</RouteBoundary></main>
       {search && (
-        <SearchOverlayLive close={() => setSearch(false)} navigate={setPage} />
+        <RouteBoundary routeKey="search" close={()=>setSearch(false)}><SearchOverlayLive close={() => setSearch(false)} navigate={chooseModule} /></RouteBoundary>
       )}{" "}
-      {productPresentation.forest&&forest&&forestSnapshot && <ForestErrorBoundary close={() => setForest(false)}><ForestOverview goals={forestSnapshot.goals} currentClearing={forestSnapshot.currentClearing} close={() => setForest(false)} onViewGoals={() => {setForest(false);setPage("Goals")}} onLog={() => {setForest(false);setPage("Log")}} /></ForestErrorBoundary>}{" "}
+      {productPresentation.forest&&forest&&forestSnapshot && <ForestErrorBoundary close={() => setForest(false)}><RouteBoundary routeKey="forest" close={()=>setForest(false)}><ForestOverview goals={forestSnapshot.goals} currentClearing={forestSnapshot.currentClearing} close={() => setForest(false)} onViewGoals={() => {setForest(false);chooseModule("Goals")}} onLog={() => {setForest(false);chooseModule("Log")}} /></RouteBoundary></ForestErrorBoundary>}{" "}
       {productPresentation.forest&&lab && <React.Suspense fallback={<div className="forest-lazy-loading">Loading Forest Lab…</div>}><ForestLabQA close={() => setLab(false)} /></React.Suspense>}
     </div>
   );
 }
 
 const localForestQA=productPresentation.forest&&import.meta.env.DEV&&new URLSearchParams(location.search).has('forest-qa');
+const application=localForestQA?<RouteBoundary routeKey="forest-lab"><ForestLabQA close={()=>history.back()}/></RouteBoundary>:<App/>;
 createRoot(document.getElementById("root")!).render(
   <React.StrictMode>
-    {localForestQA?<React.Suspense fallback={<div className="forest-lazy-loading">Loading Forest QA…</div>}><ForestLabQA close={()=>history.back()}/></React.Suspense>:<App />}
+    {productPresentation.forest?<RouteBoundary routeKey="forest-style"><ForestPresentationGate>{application}</ForestPresentationGate></RouteBoundary>:application}
   </React.StrictMode>,
 );
 if ("serviceWorker" in navigator && import.meta.env.PROD)

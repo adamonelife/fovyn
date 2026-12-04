@@ -24,7 +24,7 @@ import { fromPersonal, type CatalogueFood } from "./foodCatalogue";
 import BarcodeScanner from "./BarcodeScanner";
 import MealPhoto from "./MealPhoto";
 import { formatDisplayLabel } from "./displayLabels";
-import { LogEmptyState, LogItemCard, LogSection } from "./ui";
+import { DialogLayer, LogEmptyState, LogItemCard, LogSection } from "./ui";
 
 type View = "today" | "plan" | "meals" | "saved" | "history" | "targets";
 type MealType = EntryInput["mealType"];
@@ -223,16 +223,13 @@ function EntryEditor({
     }
   };
   return (
-    <div className="sheet-shade nutrition-shade" onMouseDown={close}>
+    <DialogLayer title="Log nutrition" className="sheet-shade nutrition-shade" close={close} dismissOnBackdrop busy={busy}>
       <form
         className="nutrition-editor"
         onMouseDown={(event) => event.stopPropagation()}
         onSubmit={submit}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="nutrition-log-title"
       >
-        <button type="button" className="sheet-close" onClick={close}>
+        <button type="button" className="sheet-close" aria-label="Close nutrition entry" onClick={close}>
           <X />
         </button>
         <p className="eyebrow">{entry?.id ? "CORRECT" : "LOG"} NUTRITION</p>
@@ -354,7 +351,7 @@ function EntryEditor({
           {busy ? "Saving…" : "Save"}
         </button>
       </form>
-    </div>
+    </DialogLayer>
   );
 }
 
@@ -389,7 +386,7 @@ function ItemEditor({
     [busy, setBusy] = useState(false);
   const saving = useRef(false);
   return (
-    <div className="sheet-shade" onMouseDown={close}>
+    <DialogLayer title="Nutrition item" className="sheet-shade" close={close} dismissOnBackdrop busy={busy}>
       <form
         className="nutrition-editor small"
         onMouseDown={(event) => event.stopPropagation()}
@@ -419,7 +416,7 @@ function ItemEditor({
           }
         }}
       >
-        <button type="button" className="sheet-close" onClick={close}>
+        <button type="button" className="sheet-close" aria-label="Close nutrition item" onClick={close}>
           <X />
         </button>
         <p className="eyebrow">
@@ -459,7 +456,7 @@ function ItemEditor({
           {busy ? "Saving…" : item ? "Save Changes" : "Save"}
         </button>
       </form>
-    </div>
+    </DialogLayer>
   );
 }
 function Targets({
@@ -532,7 +529,7 @@ function TargetEditor({
     [max, setMax] = useState(String(current?.maximum_value ?? "")),
     [error, setError] = useState("");
   return (
-    <div className="sheet-shade" onMouseDown={close}>
+    <DialogLayer title="Nutrition target" className="sheet-shade" close={close} dismissOnBackdrop>
       <form
         className="nutrition-editor small"
         onMouseDown={(event) => event.stopPropagation()}
@@ -553,7 +550,7 @@ function TargetEditor({
           }
         }}
       >
-        <button type="button" className="sheet-close" onClick={close}>
+        <button type="button" className="sheet-close" aria-label="Close nutrition target" onClick={close}>
           <X />
         </button>
         <p className="eyebrow">TARGET</p>
@@ -600,7 +597,7 @@ function TargetEditor({
         {error && <p className="goal-error">{error}</p>}
         <button className="save-record">Save Target</button>
       </form>
-    </div>
+    </DialogLayer>
   );
 }
 
@@ -691,25 +688,33 @@ export default function NutritionModule({
     [barcodeOpen,setBarcodeOpen]=useState(false),
     [photoOpen,setPhotoOpen]=useState(false),
     [error, setError] = useState(""),
-    [loading, setLoading] = useState(true);
+    [loading, setLoading] = useState(true),[loadedDate,setLoadedDate]=useState<string>(),[loadedView,setLoadedView]=useState<View>();
+  const loadGeneration=useRef(0),openedInitial=useRef<string|undefined>(undefined);
   const load = async (openInitial=false) => {
+    const generation=++loadGeneration.current;
     setLoading(true);
+    setError('');
     try {
-      const next = await loadNutrition();
+      const next = await loadNutrition({date:selectedDate,timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,entryId:initialEntryId,includeHistory:view==='history'});
+      if(generation!==loadGeneration.current)return;
       setData(next);
-      if (openInitial && initialEntryId)
+      setLoadedDate(selectedDate);setLoadedView(view);
+      if (openInitial && initialEntryId && openedInitial.current!==initialEntryId){
+        openedInitial.current=initialEntryId;
         setEditing(next.entries.find((entry) => entry.id === initialEntryId));
+      }
     } catch (reason) {
-      setError(
+      if(generation===loadGeneration.current)setError(
         reason instanceof Error ? reason.message : "Unable to load Nutrition",
       );
     } finally {
-      setLoading(false);
+      if(generation===loadGeneration.current)setLoading(false);
     }
   };
   useEffect(() => {
     void load(true);
-  }, [initialEntryId]);
+    return()=>{loadGeneration.current++};
+  }, [initialEntryId,selectedDate,view]);
   const repeatBusy=useRef(false);
   const repeatYesterdayBreakfast=async()=>{
     if(repeatBusy.current)return;
@@ -726,35 +731,27 @@ export default function NutritionModule({
       `${entry.name} ${entry.meal_type} ${entry.entry_kind}`
         .toLowerCase()
         .includes(query.trim().toLowerCase()),
-    allDayEntries = data.entries.filter(
+    allDayEntries = (loadedDate===selectedDate?data.entries:[]).filter(
       (entry) => dayKey(new Date(entry.occurred_at)) === selectedDate,
     ),
     dayEntries = allDayEntries.filter(matches),
     daily = nutritionTotals(allDayEntries),
     historyItems =
       view === "history" ? data.entries.filter(matches) : dayEntries;
-  if (loading)
-    return <div className="page-wrap tracker-loading">Loading Nutrition…</div>;
   return (
-    <div className="page-wrap nutrition-v1">
+    <div className="page-wrap nutrition-v1 v24-nutrition">
       <header className="page-head">
         <div>
           <p className="eyebrow">NUTRITION</p>
           <h1>Nutrition</h1>
         </div>
       </header>
-      <div className="nutrition-primary-actions">
-        <button onClick={()=>setFoodDiscovery({})}><Search/> Search Food</button>
-        <button onClick={()=>setBarcodeOpen(true)}><Barcode/> Scan Barcode</button>
-        <button onClick={()=>setPhotoOpen(true)}><Camera/> Photograph Meal</button>
-        <button onClick={()=>setView("plan")}><CalendarDays/> Import Meal Plan</button>
-      </div>
-      <button className="nutrition-manual-link" onClick={()=>setAddingEntry({meal:"snack",date:selectedDate})}><Plus size={16}/> Quick manual entry</button>
-      <nav className="nutrition-tabs">
+      <nav className="nutrition-tabs" aria-label="Nutrition views">
         {(["today", "plan", "meals", "saved", "history", "targets"] as View[]).map(
           (value) => (
             <button
               className={view === value ? "active" : ""}
+              aria-current={view===value?'page':undefined}
               onClick={() => setView(value)}
               key={value}
             >
@@ -763,9 +760,10 @@ export default function NutritionModule({
           ),
         )}
       </nav>
-      {error && <p className="goal-error">{error}</p>}
+      {error && <p className="goal-error" role="alert">{error} <button className="v24-secondary-action" onClick={()=>void load()}>Retry</button></p>}
+      {loading&&<p className="v24-empty-note" role="status">Updating nutrition…</p>}
       {data.catalogueAvailable===false&&<p role="status" className="goal-error">Search, barcode lookup and diary logging work. Extended food storage, favourites and recipe ingredients will be available after the database update. Existing saved meals remain available.</p>}
-      {view === "plan" && <MealPlan mode="week" selectedDate={selectedDate} onChanged={async()=>setData(await loadNutrition())} onImport={()=>setView("plan")}/>}
+      {view === "plan" && <MealPlan mode="week" selectedDate={selectedDate} onChanged={()=>load()} onImport={()=>setView("plan")}/>}
       {view === "today" && (
         <>
           <div className="nutrition-date-controls">
@@ -785,31 +783,33 @@ export default function NutritionModule({
             </button>
             <input
               type="date"
-              min={shiftDate(dayKey(), -7)}
+              aria-label="Diary date"
               max={dayKey()}
               value={selectedDate}
               onChange={(event) => setSelectedDate(event.target.value)}
             />
           </div>
-          <section className="nutrition-daily-total">
-            <p className="eyebrow">DAILY TOTAL</p>
+          <section className="nutrition-daily-total" aria-busy={loading}>
+            <p className="eyebrow">CONSUMED · DAILY TOTAL</p>
             <div>
               {(Object.keys(nutrientLabels) as (keyof Macros)[]).map((key) => (
                 <span key={key}>
                   <b>
-                    {Number(daily[key].toFixed(1))}
-                    {key === "calories" ? "" : "g"}
+                    {loadedDate===selectedDate?Number(daily[key].toFixed(1)):'—'}
+                    {loadedDate===selectedDate&&key!=="calories"?'g':''}
                   </b>
-                  <small>{nutrientLabels[key]}</small>
-                  {data.targets.find(t=>t.nutrient===key)?.maximum_value!=null&&<small>Remaining {Math.max(0,decimal(data.targets.find(t=>t.nutrient===key)!.maximum_value!-daily[key]))}</small>}
-                  {data.targets.find(t=>t.nutrient===key)?.minimum_value!=null&&<small>Target {data.targets.find(t=>t.nutrient===key)!.minimum_value}</small>}
+                  <small>{key==='carbs_g'?'Carbs':nutrientLabels[key]}</small>
+                  {loadedDate===selectedDate&&data.targets.find(t=>t.nutrient===key)?.maximum_value!=null&&<small>Remaining {Math.max(0,decimal(data.targets.find(t=>t.nutrient===key)!.maximum_value!-daily[key]))}</small>}
+                  {loadedDate===selectedDate&&data.targets.find(t=>t.nutrient===key)?.minimum_value!=null&&<small>Target {data.targets.find(t=>t.nutrient===key)!.minimum_value}</small>}
                 </span>
               ))}
-            </div>
+            </div>{loadedDate===selectedDate&&allDayEntries.length===0&&<small>No consumed meals logged for this day.</small>}
           </section>
-          <MealPlan mode="today" selectedDate={selectedDate} onChanged={async()=>setData(await loadNutrition())} onImport={()=>setView("plan")}/>
+          <div className="nutrition-primary-actions v24-food-actions"><button className="v24-primary-action" onClick={()=>setFoodDiscovery({})}><Search/> Search Food</button><button className="v24-secondary-action" onClick={()=>setBarcodeOpen(true)}><Barcode/> Scan Barcode</button></div>
+          <div className="v24-nutrition-secondary"><h2>Today's diary</h2><button className="v24-text-action" onClick={()=>setAddingEntry({meal:"snack",date:selectedDate})}><Plus size={16}/> Manual entry</button></div>
+          <MealPlan mode="today" selectedDate={selectedDate} onChanged={()=>load()} onImport={()=>setView("plan")}/>
           {data.entries.some(e=>e.meal_type==="breakfast"&&dayKey(new Date(e.occurred_at))===shiftDate(selectedDate,-1))&&!data.entries.some(e=>e.meal_type==="breakfast"&&dayKey(new Date(e.occurred_at))===selectedDate)&&<button className="soft-button" onClick={repeatYesterdayBreakfast}>Repeat previous day's breakfast</button>}
-          <section className="meal-plan-panel"><h3>Quick log · favourites / recent</h3><div className="meal-plan-actions">{[...data.items].sort((a,b)=>Number(!!b.favourite)-Number(!!a.favourite)).slice(0,6).map(item=><button key={item.id} onClick={()=>setFoodDiscovery({food:fromPersonal(item)})}>{item.favourite?"★ ":""}{item.name}</button>)}{data.entries.filter((e,i,a)=>a.findIndex(x=>x.name===e.name)===i).slice(0,4).map(e=><button key={e.id} onClick={()=>setEditing({...e,id:"",occurred_at:new Date(selectedDate+"T12:00:00").toISOString(),corrected_at:null,goalIds:[]})}>Repeat {e.name}</button>)}</div></section>
+          <details className="v24-weekly-details"><summary>Favourites &amp; recent foods</summary><div className="meal-plan-actions">{[...data.items].sort((a,b)=>Number(!!b.favourite)-Number(!!a.favourite)).slice(0,6).map(item=><button key={item.id} onClick={()=>setFoodDiscovery({food:fromPersonal(item)})}>{item.favourite?"★ ":""}{item.name}</button>)}{data.entries.filter((e,i,a)=>a.findIndex(x=>x.name===e.name)===i).slice(0,4).map(e=><button key={e.id} onClick={()=>setEditing({...e,id:"",occurred_at:new Date(selectedDate+"T12:00:00").toISOString(),corrected_at:null,goalIds:[]})}>Repeat {e.name}</button>)}</div></details>
           {mealTypes.map((meal) => (
             <MealSection
               meal={meal}
@@ -824,9 +824,10 @@ export default function NutritionModule({
               key={meal}
             />
           ))}
+          <div className="v24-nutrition-secondary-actions"><button className="v24-secondary-action" onClick={()=>setView('plan')}><CalendarDays size={17}/> Weekly meal plan</button><button className="v24-secondary-action" onClick={()=>setPhotoOpen(true)}><Camera size={17}/> Photograph meal</button></div>
         </>
       )}
-      {view === "history" && (
+      {view === "history" && loadedView==='history' && (
         <div className="nutrition-entry-list">
           {historyItems.map((entry) => (
             <article key={entry.id}>
@@ -845,6 +846,7 @@ export default function NutritionModule({
                 <ChevronRight />
               </button>
               <button
+                aria-label={`Remove ${entry.name}`}
                 onClick={() =>
                   confirm(
                     "Remove this Nutrition entry from History and Goal progress?",
@@ -887,7 +889,7 @@ export default function NutritionModule({
                   >
                     Log
                   </button>
-                  <button onClick={() => archiveItem(item.id).then(()=>load())}>
+                  <button aria-label={`Archive ${item.name}`} onClick={() => archiveItem(item.id).then(()=>load())}>
                     <Archive />
                   </button>
                 </article>
@@ -897,7 +899,7 @@ export default function NutritionModule({
       )}
       {view === "targets" && <Targets data={data} reload={load} />}{" "}
       {foodDiscovery&&<FoodSearch key={foodDiscovery.food?.barcode||foodDiscovery.food?.personalId||"search"} data={data} selectedDate={selectedDate} initialMeal={foodDiscovery.meal} initialFood={foodDiscovery.food} recipeMode={foodDiscovery.recipe} recipeItem={foodDiscovery.recipeItem} onClose={()=>setFoodDiscovery(undefined)} onSaved={()=>{setFoodDiscovery(undefined);load();}}/>}
-      {barcodeOpen&&<BarcodeScanner onClose={()=>setBarcodeOpen(false)} findSaved={barcode=>{const item=data.items.find(i=>i.barcode===barcode);return item?fromPersonal(item):undefined;}} onProduct={product=>{setBarcodeOpen(false);setFoodDiscovery({food:product});}}/>}
+      {barcodeOpen&&<BarcodeScanner launchNativeOnMount onClose={()=>setBarcodeOpen(false)} findSaved={barcode=>{const item=data.items.find(i=>i.barcode===barcode);return item?fromPersonal(item):undefined;}} onProduct={product=>{setBarcodeOpen(false);setFoodDiscovery({food:product});}}/>}
       {photoOpen&&<MealPhoto selectedDate={selectedDate} catalogueAvailable={data.catalogueAvailable} onClose={()=>setPhotoOpen(false)} onSaved={()=>{setPhotoOpen(false);load();}}/>}
       {(editing || addingEntry) && (
         <EntryEditor

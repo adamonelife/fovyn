@@ -7,6 +7,7 @@ import {
   type Note,
   type NoteGoal,
 } from "./notesRepository";
+import {DialogLayer} from './ui';
 const localNow = () =>
   new Date(Date.now() - new Date().getTimezoneOffset() * 60000)
     .toISOString()
@@ -37,7 +38,7 @@ function Editor({
     [goalIds, setGoalIds] = useState(note?.goalIds ?? []),
     [error, setError] = useState("");
   return (
-    <div className="sheet-shade" onMouseDown={close}>
+    <DialogLayer title={note?"Correct note":"Add note"} close={close} dismissOnBackdrop>
       <section className="note-editor" onMouseDown={(e) => e.stopPropagation()}>
         <button className="sheet-close" onClick={close} aria-label="Close">
           <X />
@@ -83,7 +84,7 @@ function Editor({
             </label>
           ))}
         </fieldset>
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <button
           className="save-record"
           disabled={!title.trim() || !body.trim()}
@@ -107,7 +108,7 @@ function Editor({
           Save Note
         </button>
       </section>
-    </div>
+    </DialogLayer>
   );
 }
 export default function NotesModule({ query = "",initialEntryId }: { query?: string;initialEntryId?:string }) {
@@ -145,7 +146,7 @@ export default function NotesModule({ query = "",initialEntryId }: { query?: str
           <Plus /> Add Note
         </button>
       </header>
-      {error && <p className="goal-error">{error}</p>}
+      {error && <p className="goal-error" role="alert">{error}</p>}
       <div className="notes-list">
         {visible.map((note) => (
           <article key={note.id} onClick={() => setEditing(note)}>
@@ -200,3 +201,4 @@ export default function NotesModule({ query = "",initialEntryId }: { query?: str
     </div>
   );
 }
+import './notes.css';

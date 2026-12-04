@@ -1,56 +1,64 @@
 .health-settings>.settings-title>svg{color:var(--lime)}
-.health-connection-state{display:grid;gap:4px;margin:14px 0;padding:13px;border:1px solid #bbd198;border-radius:13px;background:#f5f9ed}
-.health-connection-state.pending{border-color:var(--line);background:#fff}
+.health-connection-state{display:grid;gap:4px;margin:10px 0;padding:12px;border:1px solid var(--v24-border,#bbd198);border-radius:12px;background:var(--v24-surface,#f5f9ed);color:var(--v24-text,var(--green));min-width:0}
+.health-connection-state.pending,.health-connection-state.error{border-color:var(--v24-border,var(--line));background:var(--v24-surface,#fff)}
 .health-connection-state span{display:flex;align-items:center;gap:7px;font-weight:700}
-.health-connection-state svg{width:18px;color:var(--green)}
-.health-connection-state small{color:var(--muted)}
-.health-actions{display:flex;flex-wrap:wrap;gap:9px;margin:12px 0}
-.health-actions button{min-height:44px;display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--line);border-radius:11px;background:#fff;color:var(--green);padding:10px 14px}
-.health-actions svg{width:17px}
-.health-target-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:9px;margin:14px 0}
-.health-target-grid label{font-size:11px;font-weight:700}
-.health-target-grid input{display:block;width:100%;min-height:44px;margin-top:5px;border:1px solid #cbd0ca;border-radius:9px;background:#fff;padding:10px;font:inherit;color:var(--green)}
-.health-import-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:12px 0}
-.health-import-summary span{display:grid;gap:2px;padding:10px;border:1px solid var(--line);border-radius:11px;background:#fff;color:var(--muted);font-size:11px}
-.health-import-summary b{color:var(--green);font-size:17px}
-.weekly-health-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;margin:14px 0 22px}
-.weekly-health-card{display:grid;gap:8px;border:1px solid #e0e5dc;border-radius:15px;background:#fff;padding:14px;min-width:0}
-.weekly-health-card>span{font-size:11px;color:var(--muted)}
-.weekly-health-card>strong{font-size:22px;color:var(--green)}
-.weekly-health-card>small{font-size:10px;color:var(--muted)}
-.weekly-health-card.goal-done{border-color:#a9c874;background:#f7faef}
-.weekly-health-scale{position:relative;height:7px;border-radius:99px;background:#e7ebe4;overflow:hidden}
-.weekly-health-scale i{display:block;height:100%;background:#8fac5e}
-.weekly-health-estimate{font-style:normal;color:#7c641f}
-.weekly-health-sync-state{display:flex;align-items:center;justify-content:space-between;gap:14px;margin:-12px 0 20px;padding:12px 14px;border:1px solid #bbd198;border-radius:13px;background:#f5f9ed}
-.weekly-health-sync-state.pending{border-color:#dccb91;background:#fffaf0}
-.weekly-health-sync-state.error{border-color:#e1a7a7;background:#fff5f5}
+.health-connection-state svg{width:18px;flex:none;color:var(--v24-accent,var(--green))}
+.health-connection-state small{color:var(--v24-text-muted,var(--muted));line-height:1.4;overflow-wrap:anywhere}
+.health-connection-state .health-state-warning{color:var(--v24-warning,#866416);font-weight:650}
+.health-device-panel{display:grid;gap:5px;margin:12px 0}
+.health-device-panel h3{font-size:15px;margin:0;color:var(--v24-text,var(--green))}
+.health-settings .panel-copy{margin:0;font-size:13px;line-height:1.45;color:var(--v24-text-muted,var(--muted))}
+.health-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin:8px 0 0}
+.health-actions button,.weekly-health-sync-actions button{min-height:44px;display:flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--v24-border,var(--line));border-radius:10px;background:var(--v24-surface,#fff);color:var(--v24-text,var(--green));padding:8px 10px;font-size:13px;line-height:1.3;min-width:0;text-align:center}
+.health-actions button.health-primary-action{background:var(--lime);border-color:transparent;color:var(--deep);font-weight:700}
+.health-actions svg{width:17px;flex:none}
+.health-targets{border-top:1px solid var(--v24-border,var(--line));padding-top:4px;margin-top:12px}
+.health-targets summary{cursor:pointer;min-height:44px;padding:11px 0;font-weight:700;color:var(--v24-text,var(--green))}
+.health-target-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px;margin:10px 0}
+.health-target-grid label{font-size:12px;line-height:1.3;font-weight:650;min-width:0;color:var(--v24-text-muted,var(--muted))}
+.health-target-grid input{display:block;width:100%;min-height:44px;margin-top:5px;border:1px solid var(--v24-border,#cbd0ca);border-radius:9px;background:var(--v24-surface,#fff);padding:8px;font:inherit;color:var(--v24-text,var(--green))}
+.health-import-summary{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;margin:8px 0}
+.health-import-summary span{display:grid;gap:2px;padding:9px 10px;border:1px solid var(--v24-border,var(--line));border-radius:10px;background:var(--v24-surface,#fff);color:var(--v24-text-muted,var(--muted));font-size:12px;line-height:1.3;min-width:0}
+.health-import-summary b{color:var(--v24-text,var(--green));font-size:18px;line-height:1.2;font-variant-numeric:tabular-nums}
+.weekly-health-grid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:8px;margin:10px 0 16px}
+.weekly-health-card{display:grid;gap:5px;border:1px solid var(--v24-border,#e0e5dc);border-radius:12px;background:var(--v24-surface,#fff);padding:10px;min-width:0;align-content:start}
+.weekly-health-card>span{font-size:12px;line-height:1.25;color:var(--v24-text-muted,var(--muted))}
+.weekly-health-card>strong{font-size:20px;line-height:1.15;color:var(--v24-text,var(--green));font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.weekly-health-card>strong small{font-size:12px;font-weight:600}
+.weekly-health-card>small{font-size:12px;line-height:1.35;color:var(--v24-text-muted,var(--muted));overflow-wrap:anywhere}
+.weekly-health-card.goal-done{border-color:var(--v24-accent,var(--lime));background:var(--v24-accent-soft,#f7faef)}
+.weekly-health-scale{position:relative;height:5px;border-radius:99px;background:var(--v24-border,#e7ebe4);overflow:hidden}
+.weekly-health-scale i{display:block;height:100%;background:var(--v24-accent,var(--lime))}
+.weekly-health-estimate{font-style:normal;color:var(--v24-warning,#7c641f)}
+.weekly-health-sync-state{display:flex;align-items:center;justify-content:space-between;gap:10px;margin:0 0 12px;padding:10px;border:1px solid var(--v24-border,#bbd198);border-radius:12px;background:var(--v24-surface,#f5f9ed);color:var(--v24-text,var(--green))}
+.weekly-health-sync-state.pending,.weekly-health-sync-state.error{border-color:var(--v24-border,#dccb91);background:var(--v24-surface,#fffaf0)}
 .weekly-health-sync-state>div:first-child{display:grid;gap:3px}
-.weekly-health-sync-state small{color:var(--muted);font-size:10px}
+.weekly-health-sync-state small{color:var(--v24-text-muted,var(--muted));font-size:12px;line-height:1.35;overflow-wrap:anywhere}
 .weekly-health-sync-actions{display:flex;flex-wrap:wrap;gap:7px}
-.weekly-health-sync-actions button{display:flex;align-items:center;justify-content:center;gap:6px;min-height:40px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--green);padding:8px 11px}
 .weekly-health-sync-actions svg{width:15px}
 @media(max-width:900px){.health-target-grid,.weekly-health-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.health-import-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
-@media(max-width:520px){.health-target-grid,.weekly-health-grid{grid-template-columns:1fr}.health-actions button{width:100%}.weekly-health-card{grid-template-columns:1fr auto;align-items:center}.weekly-health-card .weekly-health-scale,.weekly-health-card>small{grid-column:1/-1}.weekly-health-sync-state{align-items:stretch;flex-direction:column}.weekly-health-sync-actions button{flex:1}.health-import-summary{grid-template-columns:1fr 1fr}}
+@media(max-width:520px){.health-actions{grid-template-columns:repeat(2,minmax(0,1fr))}.health-actions button.health-primary-action{grid-column:1/-1}.weekly-health-sync-state{align-items:stretch;flex-direction:column}.weekly-health-sync-actions button{flex:1}.health-import-summary{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:340px){.health-target-grid,.weekly-health-grid{grid-template-columns:1fr}}
 
-.cycling-distance-prompt{position:fixed;z-index:90;right:18px;bottom:24px;width:min(420px,calc(100vw - 36px));display:grid;gap:10px;border:1px solid #aeca7d;border-radius:16px;background:#fff;padding:16px;box-shadow:0 18px 48px #2130182b}
-.cycling-distance-title{display:flex;align-items:flex-start;gap:10px}.cycling-distance-title>svg{flex:none;color:var(--green)}.cycling-distance-title>div{display:grid;gap:3px;flex:1}.cycling-distance-title small,.cycling-distance-weekly small{color:var(--muted)}.cycling-distance-title>button{border:0;background:transparent;color:var(--muted);padding:4px}.cycling-distance-title>button svg{width:20px}
-.cycling-distance-prompt>p{margin:0;font-weight:700;color:var(--green)}
-.cycling-distance-inline{display:flex;align-items:end;gap:9px;flex-wrap:wrap}.cycling-distance-inline label{display:grid;gap:5px;min-width:150px;flex:1;font-size:12px;font-weight:700}.cycling-distance-inline input{width:100%;min-height:46px;border:1px solid #cbd0ca;border-radius:11px;background:#fff;padding:10px 12px;font:inherit;color:var(--green)}.cycling-distance-inline button{min-height:46px;display:flex;align-items:center;justify-content:center;gap:7px}.cycling-distance-inline>small{width:100%}
-.cycling-not-now{justify-self:start;border:0;background:transparent;color:var(--muted);padding:4px 0;text-decoration:underline}
-.cycling-distance-weekly{display:grid;gap:12px;margin:14px 0 20px}.cycling-distance-weekly>header{display:flex;align-items:flex-start;gap:10px;border:1px solid #dccb91;border-radius:15px;background:#fffaf0;padding:14px}.cycling-distance-weekly>header svg{color:#8b711d}.cycling-distance-weekly h2,.cycling-distance-weekly p{margin:0}.cycling-distance-weekly header p{margin-top:3px;color:var(--muted);font-size:13px}
-.cycling-distance-list,.cycling-distance-history{display:grid;gap:10px}.cycling-distance-list article,.cycling-distance-history article{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,420px);align-items:center;gap:12px;border:1px solid var(--line);border-radius:14px;background:#fff;padding:13px}.cycling-distance-list article>div:first-child,.cycling-distance-history article>div:first-child{display:grid;gap:3px}.cycling-distance-history{border:1px solid var(--line);border-radius:14px;background:#f8faf6;padding:12px}.cycling-distance-history summary{cursor:pointer;font-weight:700;color:var(--green)}.cycling-distance-history article{margin-top:10px}.cycling-distance-conflict{color:#8a5b16!important}
-@media(max-width:700px){.cycling-distance-prompt{left:10px;right:10px;bottom:82px;width:auto}.cycling-distance-inline,.cycling-distance-list article,.cycling-distance-history article{display:grid;grid-template-columns:1fr}.cycling-distance-inline button{width:100%}.cycling-distance-weekly>header{align-items:flex-start}}
+.cycling-distance-prompt{position:fixed;z-index:29;right:18px;bottom:calc(var(--v24-nav-height,0px) + 12px);width:min(420px,calc(100vw - 36px));max-height:calc(100dvh - var(--v24-nav-height,0px) - 24px);overflow:auto;display:grid;gap:8px;border:1px solid var(--v24-border,#aeca7d);border-radius:12px;background:var(--v24-surface,#fff);color:var(--v24-text,var(--green));padding:12px;box-shadow:0 12px 28px #1114}
+.cycling-distance-title{display:flex;align-items:flex-start;gap:8px}.cycling-distance-title>svg{flex:none;color:var(--v24-accent,var(--green))}.cycling-distance-title>div{display:grid;gap:3px;flex:1;min-width:0}.cycling-distance-title small,.cycling-distance-weekly small{color:var(--v24-text-muted,var(--muted));line-height:1.4}.cycling-distance-title>button{border:0;background:transparent;color:var(--v24-text-muted,var(--muted));padding:8px;min-width:44px;min-height:44px}.cycling-distance-title>button svg{width:20px}
+.cycling-distance-prompt>p{margin:0;font-weight:700;color:var(--v24-text,var(--green))}
+.cycling-distance-inline{display:flex;align-items:end;gap:8px;flex-wrap:wrap}.cycling-distance-inline label{display:grid;gap:5px;min-width:120px;flex:1;font-size:12px;font-weight:700}.cycling-distance-inline input{width:100%;min-height:44px;border:1px solid var(--v24-border,#cbd0ca);border-radius:10px;background:var(--v24-surface,#fff);padding:8px 10px;font:inherit;color:var(--v24-text,var(--green))}.cycling-distance-inline button{min-height:44px;display:flex;align-items:center;justify-content:center;gap:6px}.cycling-distance-inline>small{width:100%}
+.cycling-not-now{justify-self:start;border:0;background:transparent;color:var(--v24-text-muted,var(--muted));min-height:44px;padding:8px 0;text-decoration:underline}
+.cycling-distance-weekly{display:grid;gap:8px;margin:10px 0 14px}.cycling-distance-weekly>header{display:flex;align-items:flex-start;gap:10px;border:1px solid var(--v24-border,#dccb91);border-radius:12px;background:var(--v24-surface,#fffaf0);padding:10px}.cycling-distance-weekly>header svg{color:var(--v24-accent,#8b711d);flex:none}.cycling-distance-weekly h2,.cycling-distance-weekly p{margin:0}.cycling-distance-weekly header p{margin-top:3px;color:var(--v24-text-muted,var(--muted));font-size:13px}
+.cycling-distance-list,.cycling-distance-history{display:grid;gap:8px}.cycling-distance-list article,.cycling-distance-history article{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,420px);align-items:center;gap:10px;border:1px solid var(--v24-border,var(--line));border-radius:12px;background:var(--v24-surface,#fff);padding:10px}.cycling-distance-list article>div:first-child,.cycling-distance-history article>div:first-child{display:grid;gap:3px}.cycling-distance-history{border:1px solid var(--v24-border,var(--line));border-radius:12px;background:var(--v24-surface,#f8faf6);padding:10px}.cycling-distance-history summary{cursor:pointer;font-weight:700;min-height:44px;padding:10px 0;color:var(--v24-text,var(--green))}.cycling-distance-history article{margin-top:8px}.cycling-distance-conflict{color:var(--v24-warning,#8a5b16)!important}
+@media(max-width:760px){.cycling-distance-prompt{left:8px;right:8px;width:auto}.cycling-distance-inline,.cycling-distance-list article,.cycling-distance-history article{display:grid;grid-template-columns:1fr}.cycling-distance-inline.compact{grid-template-columns:minmax(0,1fr) auto}.cycling-distance-inline button{min-width:0;width:100%}.cycling-distance-weekly>header{align-items:flex-start}}
+@media(max-width:340px){.cycling-distance-inline.compact{grid-template-columns:1fr}}
 
-.exercise-duration-review{margin:12px 0;border:1px solid var(--line);border-radius:18px;background:var(--surface);padding:14px;overflow:hidden}
+.exercise-duration-review{margin:10px 0;border:1px solid var(--v24-border,var(--line));border-radius:12px;background:var(--v24-surface,var(--surface));padding:10px;overflow:hidden}
 .exercise-duration-review summary{display:flex;align-items:center;gap:8px;min-height:44px;font-weight:800;cursor:pointer}
 .exercise-duration-review>p{margin:6px 0 14px;color:var(--muted);font-size:.9rem;line-height:1.45}
-.exercise-duration-row{display:grid;gap:10px;padding:14px 0;border-top:1px solid var(--line)}
+.exercise-duration-row{display:grid;gap:8px;padding:10px 0;border-top:1px solid var(--v24-border,var(--line))}
 .exercise-duration-row>div:first-child{display:grid;gap:4px}
 .exercise-duration-row small{color:var(--muted);line-height:1.35}
 .exercise-duration-editor{display:flex;align-items:end;gap:10px}
 .exercise-duration-editor label{display:grid;gap:5px;flex:1;font-size:.78rem;font-weight:750;color:var(--muted)}
-.exercise-duration-editor input{width:100%;min-height:46px;border:1px solid var(--line);border-radius:13px;background:var(--surface-strong);color:var(--text);padding:0 12px;font:inherit}
+.exercise-duration-editor input{width:100%;min-height:44px;border:1px solid var(--v24-border,var(--line));border-radius:10px;background:var(--v24-surface,var(--surface-strong));color:var(--v24-text,var(--text));padding:0 10px;font:inherit}
 .exercise-duration-editor button{min-height:46px}
 @media(max-width:700px){.exercise-duration-review{padding:12px}.exercise-duration-editor{align-items:stretch;flex-direction:column}.exercise-duration-editor button{width:100%;justify-content:center}}
 

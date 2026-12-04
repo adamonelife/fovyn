@@ -10,6 +10,7 @@ import {goalSourceProgressRecords,manualGoalBinding,metricDefinition,validateGoa
 import {notifyActivityChange} from './activityInvalidation';
 import {fovynDateKey,shiftDateKey} from './fovynDate';
 import {weeklyDefaults,type WeeklyCategory} from './weeklyDomain';
+import {activePresentation} from './adam/presentation';
 
 const fail = (label:string,error:{message:string}|null) => { if(error) throw new Error(`${label}: ${error.message}`); };
 export async function goalOwner(){
@@ -145,15 +146,17 @@ export async function listGoals():Promise<GoalBundle[]>{
   fail('Goals',goals.error);
   const ids=(goals.data??[]).map(x=>x.id);
   if(!ids.length)return[];
+  let eventQuery=supabase!.from('goal_events').select('id,goal_id,event_type,occurred_at,details').in('goal_id',ids).order('occurred_at',{ascending:false});
+  if(!activePresentation.forest)eventQuery=eventQuery.neq('event_type','tree_grew');
   const [rules,links,contributions,sourceContributions,moneyContributions,events,trackers,forestOverrides,profile]=await Promise.all([
     supabase!.from('goal_rules').select('*').in('goal_id',ids).order('effective_from',{ascending:false}),
     supabase!.from('goal_trackers').select('goal_id,tracker_id').in('goal_id',ids),
     supabase!.from('goal_contributions').select('goal_id,tracking_records(id,canonical_record_id,value,occurred_at,occurrence_status,note,corrected_at,deleted_at,unit_key,custom_unit,currency)').in('goal_id',ids),
     supabase!.from('goal_source_contributions').select('id,goal_id,source_record_type,source_record_id,value,unit_key,occurred_at,updated_at').in('goal_id',ids),
     supabase!.from('money_transaction_goals').select('goal_id,money_transactions(id,transaction_type,amount,currency,destination_amount,destination_currency,occurred_at,note,corrected_at,deleted_at)').in('goal_id',ids),
-    supabase!.from('goal_events').select('id,goal_id,event_type,occurred_at,details').in('goal_id',ids).order('occurred_at',{ascending:false}),
+    eventQuery,
     supabase!.from('trackers').select('id,name,module,area_key,subcategory_id,measurement_type,unit_key,custom_unit').eq('owner_id',owner.id),
-    supabase!.from('forest_test_overrides').select('goal_id,tree_stage,health_state').in('goal_id',ids),
+    activePresentation.forest?supabase!.from('forest_test_overrides').select('goal_id,tree_stage,health_state').in('goal_id',ids):Promise.resolve({data:[],error:null}),
     supabase!.from('profiles').select('timezone,week_starts_on').eq('id',owner.id).single()
   ]);
   fail('Goal rules',rules.error);fail('Goal trackers',links.error);fail('Goal records',contributions.error);fail('Source Goal records',sourceContributions.error);fail('Money Goal records',moneyContributions.error);fail('Goal Growth Rings',events.error);fail('Goal Log items',trackers.error);fail('Goal Tree QA state',forestOverrides.error);

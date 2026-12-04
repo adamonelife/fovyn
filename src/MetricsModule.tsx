@@ -9,7 +9,7 @@ import {
   type MetricRecord,
 } from "./metricsRepository";
 import type { Tracker } from "./trackerRepository";
-import { LogDatePicker } from "./ui";
+import { DialogLayer, LogDatePicker } from "./ui";
 import { fovynDateKey, shiftDateKey } from "./fovynDate";
 import { metricSummary, metricSummaryContext } from "./metricSummary";
 import MetricRecorder from "./MetricRecorder";
@@ -62,19 +62,16 @@ function Recorder({
     setNote(existing?.note ?? "");
   };
   return (
-    <div className="sheet-shade" onMouseDown={close}>
+    <DialogLayer title={tracker.name} close={close} busy={busy} dismissOnBackdrop>
       <section
         className="metric-recorder"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="metric-recorder-title"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <button
           type="button"
           className="sheet-close"
           onClick={close}
-          aria-label="Close"
+          aria-label="Close metric logger" disabled={busy}
         >
           <X />
         </button>
@@ -124,7 +121,7 @@ function Recorder({
             onChange={(event) => setNote(event.target.value)}
           />
         </label>
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <button
           type="button"
           className="save-record"
@@ -163,7 +160,7 @@ function Recorder({
           {busy ? "Saving…" : activeRecord ? "Save changes" : "Log amount"}
         </button>
       </section>
-    </div>
+    </DialogLayer>
   );
 }
 
@@ -181,12 +178,9 @@ function DeleteEntry({
   const [busy, setBusy] = useState(false),
     [error, setError] = useState("");
   return (
-    <div className="sheet-shade metric-delete-shade" onMouseDown={close}>
+    <DialogLayer title="Delete this entry?" role="alertdialog" className="sheet-shade metric-delete-shade" close={close} busy={busy} dismissOnBackdrop>
       <section
         className="metric-delete-dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="metric-delete-title"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <h2 id="metric-delete-title">Delete this entry?</h2>
@@ -198,9 +192,9 @@ function DeleteEntry({
           })}
         </p>
         <b>{displayAmount(record, unit)}</b>
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <footer>
-          <button type="button" onClick={close}>
+          <button type="button" onClick={close} disabled={busy} data-dialog-initial-focus>
             Cancel
           </button>
           <button
@@ -225,7 +219,7 @@ function DeleteEntry({
           </button>
         </footer>
       </section>
-    </div>
+    </DialogLayer>
   );
 }
 
@@ -306,7 +300,7 @@ export default function MetricsModule({
           <h1>Metrics</h1>
         </div>
       </header>
-      {error && <p className="goal-error">{error}</p>}
+      {error && <p className="goal-error" role="alert">{error}</p>}
       <div className="metric-grid">
         {series.map(({ tracker, records }) => {
           const today = fovynDateKey(data.timezone);

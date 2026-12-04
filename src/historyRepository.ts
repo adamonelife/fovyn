@@ -137,7 +137,16 @@ export function streakForDates(values: string[], today = new Date()) {
   return count;
 }
 
-export async function loadHistory(days = 30): Promise<HistoryData> {
+type HistoryReadResult<T>={data:T[]|null;error:{message:string}|null};
+/** Date-bounded pages preserve the existing full-history filtering, editing
+ * and analytics semantics; a failed intermediate page cannot report partial
+ * history totals as complete. */
+async function historyRows<T>(query:{range:(from:number,to:number)=>PromiseLike<HistoryReadResult<T>>}):Promise<HistoryReadResult<T>>{
+ const rows:T[]=[];
+ for(let offset=0;;offset+=400){const page=await query.range(offset,offset+399);if(page.error)return{data:null,error:page.error};rows.push(...(page.data??[]));if((page.data??[]).length<400)return {data:rows,error:null};}
+}
+
+export async function loadHistory(days = 30,options:{includeGrowth?:boolean}={}): Promise<HistoryData> {
   const user = await goalOwner(),
     profile = await supabase
       .from("profiles")
@@ -150,6 +159,15 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     sinceKey = days ? shiftDateKey(today, -days) : undefined,
     since = sinceKey ? fovynDateInstant(sinceKey,timezone).toISOString() : undefined;
   const window=activityWindow(sinceKey??'1900-01-01',shiftDateKey(today,1),timezone);
+  // History detail relationships are scoped to the rows' requested period.
+  // The embedded parent is a filter only; we preserve the existing goal labels.
+  const goalLinks=<Foreign extends string>(table:string,foreign:Foreign,parent:string,dateColumn:string)=>{
+    let q=supabase.from(table).select(`${foreign},goals(title),${parent}!inner(id)`).eq('owner_id',user.id).is(`${parent}.deleted_at`,null);
+    // Cardio has older date-only entries; avoid excluding them from their
+    // linked detail labels through a timestamp-only relationship filter.
+    if(since&&parent!=='cardio_entries')q=q.gte(`${parent}.${dateColumn}`,since);
+    return historyRows(q.order(foreign).order('goal_id') as unknown as {range:(from:number,to:number)=>PromiseLike<HistoryReadResult<Record<Foreign,string>&{goals:unknown}>>});
+  };
   const supplementsPromise=loadActivityProjection(user.id,window,['weekly_activity_entries','reading_books','health_exercise_sessions','health_sleep_sessions']);
   let recordsQuery = supabase
     .from("tracking_records")
@@ -158,21 +176,19 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     )
     .eq("owner_id", user.id)
     .is("deleted_at", null)
-    .order("occurred_at", { ascending: false })
-    .limit(500);
+    .order("occurred_at", { ascending: false }).order('id');
   let habitsQuery = supabase
     .from("habit_entries")
     .select("id,habit_id,status,value,note,entry_date,updated_at")
     .eq("owner_id", user.id)
-    .order("entry_date", { ascending: false })
-    .limit(500);
+    .order("entry_date", { ascending: false }).order('id');
   if (since) {
     recordsQuery = recordsQuery.gte("occurred_at", since);
     habitsQuery = habitsQuery.gte("entry_date", sinceKey!);
   }
   const firstPromise = Promise.all([
-    recordsQuery,
-    habitsQuery,
+    historyRows(recordsQuery),
+    historyRows(habitsQuery),
     supabase
       .from("trackers")
       .select("id,name,module,icon_key,custom_unit,unit_key,measurement_type")
@@ -181,10 +197,7 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
       .from("habits")
       .select("id,name,icon_key,unit")
       .eq("owner_id", user.id),
-    supabase
-      .from("goal_contributions")
-      .select("record_id,goals(title)")
-      .eq("owner_id", user.id),
+    goalLinks('goal_contributions','record_id','tracking_records','occurred_at'),
     supplementsPromise,
   ]);
   let notesQuery = supabase
@@ -192,30 +205,22 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     .select("id,title,body,occurred_at,corrected_at")
     .eq("owner_id", user.id)
     .is("deleted_at", null)
-    .order("occurred_at", { ascending: false })
-    .limit(500);
+    .order("occurred_at", { ascending: false }).order('id');
   if (since) notesQuery = notesQuery.gte("occurred_at", since);
   const notePromise = Promise.all([
-    notesQuery,
-    supabase
-      .from("note_goals")
-      .select("note_id,goals(title)")
-      .eq("owner_id", user.id),
+    historyRows(notesQuery),
+    goalLinks('note_goals','note_id','notes','occurred_at'),
   ]);
   let sleepQuery = supabase
     .from("sleep_entries")
     .select("id,bedtime,wake_time,quality,waking_energy,corrected_at")
     .eq("owner_id", user.id)
     .is("deleted_at", null)
-    .order("wake_time", { ascending: false })
-    .limit(500);
+    .order("wake_time", { ascending: false }).order('id');
   if (since) sleepQuery = sleepQuery.gte("wake_time", since);
   const sleepPromise = Promise.all([
-    sleepQuery,
-    supabase
-      .from("sleep_entry_goals")
-      .select("sleep_entry_id,goals(title)")
-      .eq("owner_id", user.id),
+    historyRows(sleepQuery),
+    goalLinks('sleep_entry_goals','sleep_entry_id','sleep_entries','wake_time'),
   ]);
   let activityQuery = supabase
     .from("cardio_entries")
@@ -224,15 +229,11 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     )
     .eq("owner_id", user.id)
     .is("deleted_at", null)
-    .order("occurred_at", { ascending: false })
-    .limit(500);
+    .order("occurred_at", { ascending: false }).order('id');
   if (since) activityQuery = activityQuery.or(`occurred_at.gte.${since},and(occurred_at.is.null,performed_on.gte.${sinceKey})`);
   const activityPromise = Promise.all([
-    activityQuery,
-    supabase
-      .from("cardio_entry_goals")
-      .select("cardio_entry_id,goals(title)")
-      .eq("owner_id", user.id),
+    historyRows(activityQuery),
+    goalLinks('cardio_entry_goals','cardio_entry_id','cardio_entries','occurred_at'),
   ]);
   let nutritionQuery = supabase
     .from("nutrition_entries")
@@ -241,46 +242,34 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     )
     .eq("owner_id", user.id)
     .is("deleted_at", null)
-    .order("occurred_at", { ascending: false })
-    .limit(500);
+    .order("occurred_at", { ascending: false }).order('id');
   if (since) nutritionQuery = nutritionQuery.gte("occurred_at", since);
   const nutritionPromise = Promise.all([
-    nutritionQuery,
-    supabase
-      .from("nutrition_entry_goals")
-      .select("nutrition_entry_id,goals(title)")
-      .eq("owner_id", user.id),
+    historyRows(nutritionQuery),
+    goalLinks('nutrition_entry_goals','nutrition_entry_id','nutrition_entries','occurred_at'),
   ]);
   let moneyQuery = supabase
     .from("money_transactions")
     .select("id,transaction_type,amount,currency,title,occurred_at,note,corrected_at")
     .eq("owner_id", user.id)
     .is("deleted_at", null)
-    .order("occurred_at", { ascending: false })
-    .limit(500);
+    .order("occurred_at", { ascending: false }).order('id');
   if (since) moneyQuery = moneyQuery.gte("occurred_at", since);
   const moneyPromise = Promise.all([
-    moneyQuery,
-    supabase
-      .from("money_transaction_goals")
-      .select("transaction_id,goals(title)")
-      .eq("owner_id", user.id),
+    historyRows(moneyQuery),
+    goalLinks('money_transaction_goals','transaction_id','money_transactions','occurred_at'),
   ]);
   let hobbyQuery = supabase
     .from("hobby_entries")
     .select("id,hobby_id,amount,unit,occurred_at,note,corrected_at")
     .eq("owner_id", user.id)
     .is("deleted_at", null)
-    .order("occurred_at", { ascending: false })
-    .limit(500);
+    .order("occurred_at", { ascending: false }).order('id');
   if (since) hobbyQuery = hobbyQuery.gte("occurred_at", since);
   const hobbyPromise = Promise.all([
-    hobbyQuery,
+    historyRows(hobbyQuery),
     supabase.from("hobbies").select("id,name,measure_type,unit").eq("owner_id", user.id),
-    supabase
-      .from("hobby_entry_goals")
-      .select("entry_id,goals(title)")
-      .eq("owner_id", user.id),
+    goalLinks('hobby_entry_goals','entry_id','hobby_entries','occurred_at'),
   ]);
   let trainingQuery = supabase
     .from("training_sessions")
@@ -288,14 +277,13 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
       "id,performed_on,workout_type,variant,session_type,duration_min,notes,source_payload",
     )
     .eq("owner_id", user.id)
-    .order("performed_on", { ascending: false })
-    .limit(500);
+    .order("performed_on", { ascending: false }).order('id');
   if (since)
     trainingQuery = trainingQuery.gte("performed_on", sinceKey!);
-  const trainingPromise=Promise.resolve(trainingQuery);
-  let growthQuery=supabase.from("goal_events").select("id,goal_id,occurred_at,details,goals(title)").eq("owner_id",user.id).eq("event_type","tree_grew").order("occurred_at",{ascending:false}).limit(500);
+  const trainingPromise=historyRows(trainingQuery);
+  let growthQuery=supabase.from("goal_events").select("id,goal_id,occurred_at,details,goals(title)").eq("owner_id",user.id).eq("event_type","tree_grew").order("occurred_at",{ascending:false}).order('id');
   if(since)growthQuery=growthQuery.gte("occurred_at",since);
-  const [[records, entries, trackers, habits, links, supplements],[notes, noteLinks],[sleep, sleepLinks],[activities, activityLinks],[nutrition, nutritionLinks],[money, moneyLinks],[hobbyEntries, hobbies, hobbyLinks],training,growth]=await Promise.all([firstPromise,notePromise,sleepPromise,activityPromise,nutritionPromise,moneyPromise,hobbyPromise,trainingPromise,growthQuery]);
+  const [[records, entries, trackers, habits, links, supplements],[notes, noteLinks],[sleep, sleepLinks],[activities, activityLinks],[nutrition, nutritionLinks],[money, moneyLinks],[hobbyEntries, hobbies, hobbyLinks],training,growth]=await Promise.all([firstPromise,notePromise,sleepPromise,activityPromise,nutritionPromise,moneyPromise,hobbyPromise,trainingPromise,options.includeGrowth===false?Promise.resolve({data:[],error:null}):historyRows(growthQuery)]);
   fail("History records", records.error);
   fail("History habits", entries.error);
   fail("History trackers", trackers.error);

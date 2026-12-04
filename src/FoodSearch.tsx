@@ -3,6 +3,7 @@ import { X, Search, Plus, Star } from 'lucide-react';
 import { type CatalogueFood, type NullableMacros, fromPersonal, scaleFood, completeMacros, searchCatalogue, sourceLabel, requiredMacros } from './foodCatalogue';
 import { saveItem, saveEntry, type NutritionData, type NutritionItem, type Macros, type EntryInput, zeroMacros } from './nutritionRepository';
 import { normaliseBarcode } from './barcodeFormat.js';
+import {DialogLayer} from './ui';
 
 const labels: Record<keyof Macros,string>={calories:'Calories (kcal)',protein_g:'Protein (g)',carbs_g:'Carbohydrates (g)',fat_g:'Fat (g)',fibre_g:'Fibre (g)'};
 const keys=Object.keys(labels) as (keyof Macros)[];
@@ -73,7 +74,8 @@ export default function FoodSearch({data,selectedDate,initialMeal='snack',initia
     }catch(e){setError(e instanceof Error?e.message:'Unable to save recipe');}finally{locked.current=false;setBusy(false);}
   };
   const result=(f:CatalogueFood,key:string)=><button key={key} type="button" className="food-result" onClick={()=>choose(f)}><div><b>{f.name}</b><small>{f.brand?f.brand+' · ':''}{sourceLabel(f.source)} · per {f.basisAmount} {f.basisUnit}</small><span>{line(f.macros)}</span></div><Plus size={19}/></button>;
-  return <div className="sheet-shade nutrition-shade" onMouseDown={onClose}><div className="nutrition-editor food-discovery" role="dialog" aria-modal="true" aria-label={recipeMode?'Recipe builder':'Food search'} onMouseDown={e=>e.stopPropagation()}>
+  const close=()=>{abort.current?.abort();onClose()};
+  return <DialogLayer className="sheet-shade nutrition-shade" title={recipeMode?'Recipe builder':'Food search'} close={close} dismissOnBackdrop busy={locked.current}><div className="nutrition-editor food-discovery" onMouseDown={e=>e.stopPropagation()}>
     <button type="button" className="sheet-close" aria-label="Close" onClick={()=>{abort.current?.abort();onClose();}}><X/></button>
     <p className="eyebrow">NUTRITION</p><h2>{recipeMode?'Build recipe':food?'Review portion':'Search Food'}</h2>
     {!canPersist&&<p role="status">Extended food storage is unavailable until the database update. Search and diary logging work; food metadata, barcode reuse, favourites and recipes cannot be saved yet. Source and portion are kept in the diary notes.</p>}
@@ -91,12 +93,12 @@ export default function FoodSearch({data,selectedDate,initialMeal='snack',initia
       {portion&&<p className="food-portion-total">{line(portion)}</p>}
       {!recipeMode&&<><label>Meal<select value={meal} onChange={e=>setMeal(e.target.value as EntryInput['mealType'])}>{['breakfast','lunch','dinner','snack','custom'].map(m=><option key={m}>{m}</option>)}</select></label>{canPersist&&<><label className="food-checkbox"><input type="checkbox" checked={savePersonal} onChange={e=>setSavePersonal(e.target.checked)}/>Keep in My Foods</label><label className="food-checkbox"><input type="checkbox" checked={favorite} onChange={e=>setFavorite(e.target.checked)}/>Favourite</label></>}</>}
       <button className="save-record" disabled={busy||!food.name.trim()} onClick={()=>save()}>{busy?'Saving…':recipeMode?'Add ingredient':'Add to diary'}</button>{!recipeMode&&canPersist&&<button className="soft-button" disabled={busy||!food.name.trim()} onClick={()=>save(true)}>Save food only</button>}
-    </>:<><form className="food-search-form" onSubmit={search}><input autoFocus placeholder="Food or brand" value={query} onChange={e=>{setQuery(e.target.value);setOnline([]);setWarnings([]);}}/><button className="soft-button" disabled={busy||query.trim().length<2}><Search size={18}/> Search online</button></form>
+    </>:<><form className="food-search-form" onSubmit={search}><input autoFocus aria-label="Food or brand" placeholder="Food or brand" value={query} onChange={e=>{setQuery(e.target.value);setOnline([]);setWarnings([]);}}/><button className="soft-button" disabled={busy||query.trim().length<2}><Search size={18}/> Search online</button></form>
       <button className="soft-button" onClick={()=>choose(newPersonalFood())}><Plus size={18}/> Create custom food</button>
       {personal.length>0&&<h3>My foods & favourites</h3>}{personal.slice(0,20).map(i=>result(fromPersonal(i),i.id))}
       {recent.length>0&&<h3>Recent foods</h3>}{recent.map(e=>result({name:e.name,source:'personal',basisAmount:1,basisUnit:'serving',macros:{calories:e.calories,protein_g:e.protein_g,carbs_g:e.carbs_g,fat_g:e.fat_g,fibre_g:e.fibre_g}},'recent-'+e.id))}
       {online.length>0&&<h3>Online catalogue</h3>}{online.map((f,i)=>result(f,f.source+'-'+f.externalId+'-'+i))}{warnings.map(w=><p key={w} className="goal-error">{w}</p>)}
       {recipeMode&&recipe.length>0&&<><label>Meal<select value={meal} onChange={e=>setMeal(e.target.value as EntryInput['mealType'])}>{['breakfast','lunch','dinner','snack','custom'].map(m=><option key={m}>{m}</option>)}</select></label><button className="save-record" disabled={busy||!recipeName.trim()} onClick={()=>saveRecipe(false)}>Save recipe</button><button className="soft-button" disabled={busy||!recipeName.trim()} onClick={()=>saveRecipe(true)}>Save & log recipe</button></>}
     </>}{error&&<p className="goal-error" role="alert">{error}</p>}
-  </div></div>;
+  </div></DialogLayer>;
 }

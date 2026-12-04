@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Bike, ChevronRight, Plus, Trash2, Users, X } from "lucide-react";
 import {
   loadActivities,
@@ -7,6 +7,7 @@ import {
   type ActivityData,
   type ActivityEntry,
 } from "./activityRepository";
+import { DialogLayer } from "./ui";
 
 const local = (value: Date) =>
   new Date(value.getTime() - value.getTimezoneOffset() * 60000)
@@ -44,16 +45,9 @@ function Editor({
     [social, setSocial] = useState(entry?.is_social ?? false),
     [goalIds, setGoalIds] = useState(entry?.goalIds ?? []),
     [error, setError] = useState(""),
-    [busy, setBusy] = useState(false),
-    first = useRef<HTMLInputElement>(null);
+    [busy, setBusy] = useState(false);
   const tracker = data.trackers.find((x) => x.id === trackerId),
     activity = tracker?.name || legacy || "";
-  useEffect(() => {
-    first.current?.focus();
-    const escape = (e: KeyboardEvent) => e.key === "Escape" && close();
-    document.addEventListener("keydown", escape);
-    return () => document.removeEventListener("keydown", escape);
-  }, [close]);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setBusy(true);
@@ -82,12 +76,9 @@ function Editor({
     }
   };
   return (
-    <div className="sheet-shade activity-shade" onMouseDown={close}>
+    <DialogLayer title={entry ? "Correct activity" : "Log activity"} className="sheet-shade activity-shade" close={close} dismissOnBackdrop busy={busy}>
       <form
         className="activity-editor"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="activity-title"
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={submit}
       >
@@ -96,6 +87,7 @@ function Editor({
           className="sheet-close"
           onClick={close}
           aria-label="Close activity logger"
+          disabled={busy}
         >
           <X />
         </button>
@@ -105,7 +97,7 @@ function Editor({
           <label className="wide">
             Activity type
             <select
-              autoFocus={!entry}
+              data-dialog-initial-focus={!entry ? true : undefined}
               value={trackerId}
               onChange={(e) => setTrackerId(e.target.value)}
             >
@@ -121,7 +113,7 @@ function Editor({
           <label className="wide">
             When
             <input
-              ref={first}
+              data-dialog-initial-focus={entry ? true : undefined}
               type="datetime-local"
               value={occurred}
               onChange={(e) => setOccurred(e.target.value)}
@@ -215,7 +207,7 @@ function Editor({
             ))}
           </fieldset>
         )}
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <button
           className="save-record"
           disabled={busy || !activity || !duration}
@@ -223,7 +215,7 @@ function Editor({
           {busy ? "Saving…" : "Save"}
         </button>
       </form>
-    </div>
+    </DialogLayer>
   );
 }
 
@@ -286,7 +278,7 @@ export default function ActivityModule({
           </button>
         </div>
       </header>
-      {error && <p className="goal-error">{error}</p>}
+      {error && <p className="goal-error" role="alert">{error}</p>}
       {!data.trackers.length && (
         <section className="activity-setup">
           <Bike />

@@ -1,5 +1,6 @@
-import type{ButtonHTMLAttributes,LabelHTMLAttributes,ReactNode}from'react';
+import {useId,useLayoutEffect,useRef,type ButtonHTMLAttributes,type LabelHTMLAttributes,type ReactNode}from'react';
 import{CalendarDays,ChevronRight,Search,X}from'lucide-react';
+import{activateDialog}from'./dialogAccessibility';
 
 export type LogViewSelection='today'|'yesterday'|'date'|'paused'|'archived';
 export const isDatedLogView=(value:LogViewSelection)=>value==='today'||value==='yesterday'||value==='date';
@@ -11,7 +12,7 @@ export function PageContainer({children,className=''}:{children:ReactNode;classN
 export function PageHeader({eyebrow,title,supporting,action}:{eyebrow:string;title:string;supporting?:string;action?:ReactNode}){return <header className="ui-page-header"><div><p className="ui-eyebrow">{eyebrow}</p><h1>{title}</h1>{supporting&&<p className="ui-supporting">{supporting}</p>}</div>{action&&<div className="ui-header-action">{action}</div>}</header>}
 export function PageTabs({children,className=''}:{children:ReactNode;className?:string}){return <nav className={`ui-tabs ${className}`.trim()}>{children}</nav>}
 export function FilterPills({children,className=''}:{children:ReactNode;className?:string}){return <div className={`ui-filters ${className}`.trim()}>{children}</div>}
-export function LogSearch({value,onChange,placeholder='Search what you can log'}:{value:string;onChange:(value:string)=>void;placeholder?:string}){return <label className="ui-log-search"><Search/><input value={value} onChange={event=>onChange(event.target.value)} placeholder={placeholder}/></label>}
+export function LogSearch({value,onChange,placeholder='Search what you can log'}:{value:string;onChange:(value:string)=>void;placeholder?:string}){return <label className="ui-log-search"><Search aria-hidden="true"/><input type="search" aria-label={placeholder} value={value} onChange={event=>onChange(event.target.value)} placeholder={placeholder}/></label>}
 export function LogSection({title,action,children}:{title:string;action?:ReactNode;children:ReactNode}){return <section className="ui-log-section"><header><h2>{title}</h2>{action}</header>{children}</section>}
 export function LogItemCard({icon,meta,title,detail,action,onClick,children}:{icon:ReactNode;meta?:ReactNode;title:string;detail?:ReactNode;action?:ReactNode;onClick?:()=>void;children?:ReactNode}){return <article className="ui-log-card"><button className="ui-log-card-main" onClick={onClick} disabled={!onClick}><span className="ui-log-icon">{icon}</span><span className="ui-log-copy">{meta&&<small>{meta}</small>}<b>{title}</b>{detail&&<span>{detail}</span>}</span>{action??(onClick&&<ChevronRight/>)}</button>{children}</article>}
 export function LogEmptyState({icon,title,detail}:{icon:ReactNode;title:string;detail?:string}){return <div className="ui-empty">{icon}<h2>{title}</h2>{detail&&<p>{detail}</p>}</div>}
@@ -20,4 +21,15 @@ export function IconButton({label,className='',children,...props}:ButtonHTMLAttr
 export function Card({children,className=''}:{children:ReactNode;className?:string}){return <section className={`ui-card ${className}`.trim()}>{children}</section>}
 export function SectionHeader({title,action}:{title:string;action?:ReactNode}){return <header className="ui-section-header"><h2>{title}</h2>{action}</header>}
 export function Field({children,className='',...props}:LabelHTMLAttributes<HTMLLabelElement>&{children:ReactNode}){return <label className={`ui-field ${className}`.trim()} {...props}>{children}</label>}
-export function Modal({eyebrow,title,close,children,footer,className=''}:{eyebrow:string;title:string;close:()=>void;children:ReactNode;footer?:ReactNode;className?:string}){return <div className="ui-modal-shade" onMouseDown={close}><section className={`ui-modal ${className}`.trim()} role="dialog" aria-modal="true" aria-labelledby="ui-modal-title" onMouseDown={event=>event.stopPropagation()}><header><div><p className="ui-eyebrow">{eyebrow}</p><h2 id="ui-modal-title">{title}</h2></div><IconButton type="button" label="Close" onClick={close}><X/></IconButton></header><div className="ui-modal-body">{children}</div>{footer&&<footer>{footer}</footer>}</section></div>}
+
+/** Wrap a legacy sheet with the shared modal semantics without changing its
+ * internal layout or form/submission contract. Only this wrapper owns role="dialog". */
+export function DialogLayer({title,close,children,className='sheet-shade',labelledBy,describedBy,role='dialog',dismissOnBackdrop=false,busy=false}:{title:string;close:()=>void;children:ReactNode;className?:string;labelledBy?:string;describedBy?:string;role?:'dialog'|'alertdialog';dismissOnBackdrop?:boolean;busy?:boolean}){
+ const layer=useRef<HTMLDivElement>(null),callbacks=useRef({close,busy});
+ const previous=useRef(typeof document==='undefined'?null:document.activeElement as HTMLElement|null);
+ callbacks.current={close,busy};
+ useLayoutEffect(()=>{if(layer.current)return activateDialog(layer.current,{onClose:()=>callbacks.current.close(),canClose:()=>!callbacks.current.busy,previousFocus:previous.current})},[]);
+ return <div ref={layer} className={`${className} v24-dialog-layer`.trim()} role={role} aria-modal="true" aria-label={labelledBy?undefined:title} aria-labelledby={labelledBy} aria-describedby={describedBy} tabIndex={-1} onMouseDown={event=>{if(event.target===event.currentTarget&&dismissOnBackdrop&&!busy)close()}}>{children}</div>;
+}
+
+export function Modal({eyebrow,title,close,children,footer,className='',busy=false}:{eyebrow:string;title:string;close:()=>void;children:ReactNode;footer?:ReactNode;className?:string;busy?:boolean}){const titleId=useId();return <DialogLayer title={title} labelledBy={titleId} close={close} busy={busy} className="ui-modal-shade" dismissOnBackdrop><section className={`ui-modal ${className}`.trim()}><header><div><p className="ui-eyebrow">{eyebrow}</p><h2 id={titleId}>{title}</h2></div><IconButton type="button" label={`Close ${title}`} disabled={busy} onClick={close}><X/></IconButton></header><div className="ui-modal-body">{children}</div>{footer&&<footer>{footer}</footer>}</section></DialogLayer>}

@@ -12,6 +12,7 @@ import {
 } from "./sleepRepository";
 import { formatDisplayLabel } from "./displayLabels";
 import ImportedSleepPanel from './ImportedSleepPanel';
+import { DialogLayer } from './ui';
 
 const local = (date: Date) =>
   new Date(date.getTime() - date.getTimezoneOffset() * 60000)
@@ -79,14 +80,6 @@ function Editor({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   const valid = bed < wake;
-  useEffect(() => {
-    bedInput.current?.focus();
-    const escape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") close();
-    };
-    document.addEventListener("keydown", escape);
-    return () => document.removeEventListener("keydown", escape);
-  }, [close]);
   const clear = () => {
     const next = defaults();
     setBed(next.bed);
@@ -123,12 +116,9 @@ function Editor({
     }
   };
   return (
-    <div className="sheet-shade sleep-shade" onMouseDown={close}>
+    <DialogLayer title={entry ? "Correct sleep" : "Log sleep"} className="sheet-shade sleep-shade" close={close} dismissOnBackdrop busy={busy}>
       <form
         className="sleep-editor"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="sleep-title"
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={submit}
       >
@@ -137,6 +127,7 @@ function Editor({
           className="sleep-close"
           onClick={close}
           aria-label="Close sleep logger"
+          disabled={busy}
         >
           <X />
         </button>
@@ -148,6 +139,7 @@ function Editor({
               Bedtime
               <input
                 ref={bedInput}
+                data-dialog-initial-focus
                 type="datetime-local"
                 value={bed}
                 onChange={(e) => setBed(e.target.value)}
@@ -213,7 +205,7 @@ function Editor({
           {!valid && (
             <p className="goal-error">Wake time must be after bedtime.</p>
           )}
-          {error && <p className="goal-error">{error}</p>}
+          {error && <p className="goal-error" role="alert">{error}</p>}
         </div>
         <footer className="sleep-actions">
           <button type="button" className="sleep-clear" onClick={clear}>
@@ -228,7 +220,7 @@ function Editor({
           </button>
         </footer>
       </form>
-    </div>
+    </DialogLayer>
   );
 }
 
@@ -278,7 +270,7 @@ export default function SleepModule({
           <Plus /> Log sleep
         </button>
       </header>
-      {error && <p className="goal-error">{error}</p>}
+      {error && <p className="goal-error" role="alert">{error}</p>}
       <ImportedSleepPanel limit={30} initialEntryId={initialEntryId} manual={data.entries}/>
       <div className="sleep-list">
         {entries.map((e) => (

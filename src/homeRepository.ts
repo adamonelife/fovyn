@@ -3,6 +3,12 @@ import {goalOwner,loadGoalPeriodSummaries,type GoalRow,type RuleRow} from './goa
 import{dateWeekday,fovynDateKey,fovynDateRange,shiftDateKey}from'./fovynDate';
 import{loadRoutines,type Routine}from'./routinesRepository';
 import{forestEnvironment,forestHealth,forestSpecies,nurseryProgress}from'./forestGoalState';
+import {activePresentation} from './adam/presentation';
+import {activityWindow} from './activityProjection';
+import {loadActivityProjection} from './activityProjectionRepository';
+import {loadWeek,loadWeeklyTimezone} from './weeklyRepository';
+import {categoriesForWeek,monday,weeklyTotal} from './weeklyDomain';
+import {combinedActivityEquivalent} from './healthDomain';
 
 const fail=(label:string,error:{message:string}|null)=>{if(error)throw new Error(`${label}: ${error.message}`)};
 export type HomeHabit={id:string;name:string;tracking_type?:'check'|'count'|'duration';target_value?:number;unit?:string|null;status:'complete'|'failed'|'skipped'|null;frequency_type:'daily'|'specific_days'|'times_per_week'|null;days_of_week:number[]};
@@ -19,22 +25,43 @@ export function expectedToday(habit:HomeHabit,date?:string|Date){
   return false;
 }
 
+/** Compact dashboard reads are independent of legacy Today administration.
+ * All figures come from the same bounded canonical projection as Weekly.
+ * Missing measurements are null, not fabricated zeroes. */
+export async function loadTodaySummary(ownerId:string,timezone?:string){
+ const zone=timezone??await loadWeeklyTimezone(ownerId),date=fovynDateKey(zone),week=monday(date);
+ const [weekly,health]=await Promise.all([
+   loadWeek(ownerId,week,zone),
+   loadActivityProjection(ownerId,activityWindow(date,shiftDateKey(date,1),zone),['health_daily_summaries','health_sleep_sessions','sleep_entries'])
+ ]);
+ const sum=(values:(number|undefined)[])=>{const known=values.filter((v):v is number=>typeof v==='number'&&Number.isFinite(v));return known.length?known.reduce((a,b)=>a+b,0):null};
+ const nutrition=weekly.supplements.filter(f=>f.dateKey===date&&f.source==='nutrition_entries'),workouts=weekly.training.filter(t=>t.performed_on===date&&t.session_type!=='rehab');
+ const steps=sum(health.map(f=>f.measurements.measuredSteps)),cyclingEquivalentSteps=sum(health.map(f=>f.measurements.cyclingEquivalentSteps));
+ return {date,timezone:zone,steps,cyclingEquivalentSteps,activityEquivalentSteps:steps==null||cyclingEquivalentSteps==null?null:combinedActivityEquivalent(steps,cyclingEquivalentSteps),sleepMinutes:sum(health.map(f=>f.measurements.sleepMinutes)),calories:sum(nutrition.map(f=>f.measurements.consumedCalories)),proteinGrams:sum(nutrition.map(f=>f.measurements.proteinGrams)),nutritionEntries:nutrition.length,workouts:workouts.length,workoutMinutes:workouts.reduce((total,t)=>total+Number(t.duration_min??0),0),weekly:{week,categories:categoriesForWeek(weekly.versions,week).map(c=>({key:c.key,name:c.name,target:c.target,unit:c.unit,actual:weeklyTotal(c,weekly.entries,weekly.training,weekly.existing,zone)}))}};
+}
+
 export async function loadHome():Promise<HomeData>{
   const user=await goalOwner(),profile=await supabase.from('profiles').select('first_name,display_name,current_climate,onboarding_completed_at,timezone,week_starts_on').eq('id',user.id).single();
   fail('Home profile',profile.error);if(!profile.data)throw new Error('Home profile was not found.');
   const day=fovynDateKey(profile.data.timezone||'UTC'),yesterday=shiftDateKey(day,-1),since=new Date(Date.now()-86400000).toISOString();
-  fail('Synchronise Current Clearing',(await supabase.rpc('sync_current_clearing')).error);
-  const[goals,habits,trackers,moneyExpected,recent,configured,yesterdayRecords,yesterdayRoundup,currentClearing,clearingReview]=await Promise.all([
+  const timezone=profile.data.timezone||'UTC',yesterdayRange=fovynDateRange(yesterday,timezone);
+  // Clearing's active review features stay available, but its write/read chain
+  // does not need to block independent Today reads or routine preparation.
+  const clearingPromise=(async()=>{fail('Synchronise Current Clearing',(await supabase.rpc('sync_current_clearing')).error);return Promise.all([
+   supabase.from('current_clearings').select('id,name,intention,starts_at,ends_at').eq('owner_id',user.id).eq('status','current').maybeSingle(),
+   supabase.from('current_clearings').select('id,name').eq('owner_id',user.id).eq('status','review_pending').order('ends_at',{ascending:false}).limit(1).maybeSingle()
+  ])})();
+  const routinePromise=loadRoutines(day,{ownerId:user.id,timezone});
+  const[goals,habits,trackers,moneyExpected,recent,configured,yesterdayRecords,yesterdayRoundup,[currentClearing,clearingReview],routineData]=await Promise.all([
     supabase.from('goals').select('id,title,status,presentation_priority,area_key,created_at,starts_on,ends_on,forest_stage,progress_metric,progress_category_key,progress_currency').eq('owner_id',user.id).order('created_at'),
     supabase.from('habits').select('id,name,tracking_type,target_value,unit').eq('owner_id',user.id).eq('active',true).is('archived_at',null).lte('start_date',day).or(`ends_on.is.null,ends_on.gte.${yesterday}`),
     supabase.from('trackers').select('id,name,module,icon_key').eq('owner_id',user.id).eq('status','active').neq('module','routines'),
     supabase.from('money_recurring_items').select('id,name,transaction_type,amount,currency,next_expected_date').eq('owner_id',user.id).eq('status','active').lte('next_expected_date',day).order('next_expected_date'),
     supabase.from('tracking_records').select('id',{count:'exact',head:true}).eq('owner_id',user.id).is('deleted_at',null).gte('occurred_at',since),
     supabase.from('trackers').select('id',{count:'exact',head:true}).eq('owner_id',user.id).neq('status','archived'),
-    supabase.from('tracking_records').select('id',{count:'exact',head:true}).eq('owner_id',user.id).is('deleted_at',null).gte('occurred_at',`${yesterday}T00:00:00`).lt('occurred_at',`${day}T00:00:00`),
+    supabase.from('tracking_records').select('id',{count:'exact',head:true}).eq('owner_id',user.id).is('deleted_at',null).gte('occurred_at',yesterdayRange.start.toISOString()).lt('occurred_at',yesterdayRange.end.toISOString()),
     supabase.from('daily_roundups').select('id').eq('owner_id',user.id).eq('roundup_date',yesterday).maybeSingle(),
-    supabase.from('current_clearings').select('id,name,intention,starts_at,ends_at').eq('owner_id',user.id).eq('status','current').maybeSingle(),
-    supabase.from('current_clearings').select('id,name').eq('owner_id',user.id).eq('status','review_pending').order('ends_at',{ascending:false}).limit(1).maybeSingle()
+    clearingPromise,routinePromise
   ]);
   fail('Home Goals',goals.error);fail('Home habits',habits.error);fail('Home trackers',trackers.error);fail('Expected Money',moneyExpected.error);fail('Recent activity',recent.error);fail('Configured items',configured.error);fail('Yesterday records',yesterdayRecords.error);fail('Yesterday Round-Up',yesterdayRoundup.error);fail('Current Clearing',currentClearing.error);fail('Clearing review',clearingReview.error);
   let focusedGoals:string[]=[],focusedGoalIds:string[]=[];
@@ -45,12 +72,16 @@ export async function loadHome():Promise<HomeData>{
     focusedGoalIds=(focused.data??[]).map(row=>row.goal_id);
   }
   const goalIds=(goals.data??[]).map(x=>x.id);
+  // Forest remains fully available behind its existing presentation flag.
+  // Archived Forest history must not delay ordinary Today or be modified.
+  const showForest=activePresentation.forest;
+  const empty=Promise.resolve({data:[],error:null});
   const[goalContributions,goalRules,dormancy,forestOverrides,goalEvaluations]=goalIds.length?await Promise.all([
-    supabase.from('goal_contributions').select('goal_id,record_id,created_at').in('goal_id',goalIds),
+    showForest?supabase.from('goal_contributions').select('goal_id,record_id,created_at').in('goal_id',goalIds):empty,
     supabase.from('goal_rules').select('*').in('goal_id',goalIds).or(`effective_to.is.null,effective_to.gte.${day}`),
-    supabase.from('goal_dormancy_periods').select('goal_id,dormant_from,awakened_at').in('goal_id',goalIds),
-    supabase.from('forest_test_overrides').select('goal_id,area_key,tree_stage,eligible_days,growth_consistency,health_state,lifecycle_state,presentation_priority').in('goal_id',goalIds),
-    supabase.from('goal_evaluation_periods').select('goal_id,status').in('goal_id',goalIds),
+    showForest?supabase.from('goal_dormancy_periods').select('goal_id,dormant_from,awakened_at').in('goal_id',goalIds):empty,
+    showForest?supabase.from('forest_test_overrides').select('goal_id,area_key,tree_stage,eligible_days,growth_consistency,health_state,lifecycle_state,presentation_priority').in('goal_id',goalIds):empty,
+    showForest?supabase.from('goal_evaluation_periods').select('goal_id,status').in('goal_id',goalIds):empty,
   ]):[{data:[],error:null},{data:[],error:null},{data:[],error:null},{data:[],error:null},{data:[],error:null}];
   fail('Forest contributions',goalContributions.error);fail('Forest Goal rules',goalRules.error);fail('Forest dormancy',dormancy.error);fail('Forest QA overrides',forestOverrides.error);fail('Forest Goal evaluations',goalEvaluations.error);
   const recordIds=(goalContributions.data??[]).map(row=>row.record_id),goalRecords=recordIds.length?await supabase.from('tracking_records').select('id,occurred_at,value,deleted_at').in('id',recordIds).is('deleted_at',null):{data:[],error:null};fail('Forest contribution records',goalRecords.error);
@@ -75,7 +106,7 @@ export async function loadHome():Promise<HomeData>{
   ]):[{data:[],error:null},{data:[],error:null}];
   fail('Home tracker schedules',trackerSchedules.error);fail('Home tracker records',trackerRecords.error);
   const expectedTrackers=(trackers.data??[]).flatMap(tracker=>{const schedule=(trackerSchedules.data??[]).find(x=>x.tracker_id===tracker.id);if(!schedule||!(schedule.frequency_type==='daily'||(schedule.frequency_type==='specific_days'&&schedule.days_of_week.includes(dateWeekday(day)))))return[];return[{...tracker,daypart:schedule.daypart??null,specific_time:schedule.specific_time??null,recorded:(trackerRecords.data??[]).some(x=>x.tracker_id===tracker.id)} as HomeTracker]});
-  const routineData=await loadRoutines(day),routines=routineData.routines.filter(r=>r.status==='active'&&(r.schedule.frequency_type==='daily'||r.schedule.frequency_type==='times_per_week'||(r.schedule.frequency_type==='specific_days'&&r.schedule.days_of_week.includes(dateWeekday(day)))));
+  const routines=routineData.routines.filter(r=>r.status==='active'&&(r.schedule.frequency_type==='daily'||r.schedule.frequency_type==='times_per_week'||(r.schedule.frequency_type==='specific_days'&&r.schedule.days_of_week.includes(dateWeekday(day)))));
   return{profile:profile.data,goals:forestGoals,recentCount:recent.count??0,configuredCount:configured.count??0,unresolvedRoundupDate:(hadYesterdayActivity||unresolvedHabits.length)&&!yesterdayRoundup.data?yesterday:null,unresolvedHabits,habits:todayHabits,trackers:expectedTrackers,routines,moneyExpected:(moneyExpected.data??[]).map(item=>({...item,amount:Number(item.amount)})) as HomeMoneyExpected[],currentClearing:currentClearing.data?{...currentClearing.data,focusedGoals,focusedGoalIds}:null,clearingReviewPending:clearingReview.data};
 }
 

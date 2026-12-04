@@ -1,14 +1,16 @@
-import {useEffect,useRef,useState,type FormEvent} from 'react';
+import {useCallback,useEffect,useRef,useState,type FormEvent} from 'react';
 import {Camera, X} from 'lucide-react';
 import {supabase} from './supabase';
 import type {CatalogueFood} from './foodCatalogue';
 import {barcodeFormats,normaliseBarcode} from './barcodeFormat.js';
+import {DialogLayer} from './ui';
+import {nativeBarcodeReply,requestNativeBarcode} from './nativeBarcodePresentation';
 
 export type BarcodeProduct=CatalogueFood&{barcode:string};
 type Detector={detect:(image:HTMLVideoElement)=>Promise<{rawValue:string;format?:string}[]>};
 type DetectorConstructor={new(options:{formats:string[]}):Detector;getSupportedFormats?:()=>Promise<string[]>};
 type NativeBarcodeBridge={postMessage:(message:string)=>void;addEventListener:(type:'message',listener:(event:MessageEvent<string>)=>void)=>void;removeEventListener:(type:'message',listener:(event:MessageEvent<string>)=>void)=>void};
-type Props={onProduct:(product:BarcodeProduct)=>void;onClose:()=>void;findSaved?:(barcode:string)=>CatalogueFood|undefined};
+type Props={onProduct:(product:BarcodeProduct)=>void;onClose:()=>void;findSaved?:(barcode:string)=>CatalogueFood|undefined;launchNativeOnMount?:boolean};
 
 function missingProduct(barcode:string):BarcodeProduct{
   return {
@@ -17,12 +19,16 @@ function missingProduct(barcode:string):BarcodeProduct{
     source:'custom',externalId:barcode,
   };
 }
-export default function BarcodeScanner({onProduct,onClose,findSaved}:Props){
+export default function BarcodeScanner({onProduct,onClose,findSaved,launchNativeOnMount=false}:Props){
   const video=useRef<HTMLVideoElement>(null);
   const stream=useRef<MediaStream|null>(null);
   const mounted=useRef(true);
   const request=useRef<AbortController|null>(null);
   const lookupBusy=useRef(false);
+  const nativeWaiting=useRef(false);
+  const nativeAutoLaunched=useRef(false);
+  const nativeWatchdog=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  const [nativePending,setNativePending]=useState(false);
   const [manual,setManual]=useState('');
   const [manualFormat,setManualFormat]=useState('');
   const manualMode=useRef(false);
@@ -35,6 +41,19 @@ export default function BarcodeScanner({onProduct,onClose,findSaved}:Props){
   // Only the unified Android shell injects this exact-origin message channel.
   // Browser/PWA users retain the existing camera and manual barcode fallback.
   const nativeBarcode=(globalThis as typeof globalThis&{FovynNativeBarcode?:NativeBarcodeBridge}).FovynNativeBarcode;
+  const launchNative=useCallback(()=>{
+    if(!nativeBarcode||nativeWaiting.current||lookupBusy.current)return;
+    manualMode.current=false;nativeWaiting.current=true;setNativePending(true);setCameraStatus('Opening native camera…');
+    if(!requestNativeBarcode(nativeBarcode)){
+      nativeWaiting.current=false;setNativePending(false);setCameraStatus('Native camera unavailable. Enter the barcode below.');
+    }else if(nativeWaiting.current){
+      // A missing result (e.g. Android recreating the scanner activity) must
+      // not leave this web screen stuck on a disabled control indefinitely.
+      nativeWatchdog.current=setTimeout(()=>{
+        nativeWaiting.current=false;setNativePending(false);setCameraStatus('No scanner result received. Try again or enter the barcode.');
+      },120_000);
+    }
+  },[nativeBarcode]);
   const stopCamera=()=>{
     stream.current?.getTracks().forEach(track=>track.stop());
     stream.current=null;
@@ -96,20 +115,29 @@ export default function BarcodeScanner({onProduct,onClose,findSaved}:Props){
     setCameraStatus('Open the native camera scanner, or enter a barcode manually.');
     const listener=(event:MessageEvent<string>)=>{
       if(!mounted.current)return;
-      try{
-        const result=JSON.parse(event.data) as {status?:string;rawValue?:string;format?:string};
-        if(result.status==='found'&&typeof result.rawValue==='string'&&!manualMode.current){
-          void doLookup.current(result.rawValue,result.format);
-        }else setCameraStatus(result.status==='unavailable'?'Native camera unavailable. Retry or enter the barcode.':'Scanner closed. Retry or enter the barcode.');
-      }catch{setCameraStatus('Unable to read the scanner result. Retry or enter the barcode.');}
+      clearTimeout(nativeWatchdog.current);nativeWatchdog.current=undefined;
+      nativeWaiting.current=false;setNativePending(false);
+      const result=nativeBarcodeReply(event.data);
+      if(result.kind==='found'&&!manualMode.current){
+        setCameraStatus('Barcode scanned.');
+        void doLookup.current(result.rawValue,result.format);
+      }else if(result.kind==='message')setCameraStatus(result.message);
+      else setCameraStatus('Manual entry selected. Enter the barcode below.');
     };
     nativeBarcode.addEventListener('message',listener);
-    return()=>nativeBarcode.removeEventListener('message',listener);
-  },[nativeBarcode]);
+    // This mount is explicitly requested by Nutrition's Scan barcode button.
+    // Register the result listener first, then defer launch so StrictMode's
+    // setup/cleanup replay cannot open two native camera activities.
+    const timer=launchNativeOnMount&&!nativeAutoLaunched.current?window.setTimeout(()=>{
+      nativeAutoLaunched.current=true;launchNative();
+    },0):undefined;
+    return()=>{if(timer!==undefined)clearTimeout(timer);nativeBarcode.removeEventListener('message',listener)};
+  },[nativeBarcode,launchNativeOnMount,launchNative]);
   useEffect(()=>{
     mounted.current=true;
     return ()=>{
       mounted.current=false;
+      clearTimeout(nativeWatchdog.current);
       request.current?.abort();
       stopCamera();
     };
@@ -184,8 +212,8 @@ export default function BarcodeScanner({onProduct,onClose,findSaved}:Props){
     manualMode.current=true;
     void lookup(manual,manualFormat||undefined);
   };
-  return <div className="sheet-shade nutrition-shade" onMouseDown={close}>
-    <section className="nutrition-editor" role="dialog" aria-modal="true" aria-labelledby="barcode-title" onMouseDown={event=>event.stopPropagation()}>
+  return <DialogLayer className="sheet-shade nutrition-shade" title="Scan barcode" close={close}>
+    <section className="nutrition-editor barcode-editor">
       <button type="button" className="sheet-close" aria-label="Close barcode scanner" onClick={close}><X/></button>
       <p className="eyebrow">NUTRITION</p>
       <h2 id="barcode-title">Scan barcode</h2>
@@ -194,7 +222,7 @@ export default function BarcodeScanner({onProduct,onClose,findSaved}:Props){
         {cameraStatus==='Point the camera at the barcode.'&&<div aria-hidden="true" style={{position:'absolute',inset:'32% 8%',border:'2px solid white',borderRadius:8,pointerEvents:'none'}}/>}
       </div>}
       <p role="status" aria-live="polite">{cameraStatus}</p>
-      {!busy&&cameraStatus!=='Point the camera at the barcode.'&&<button type="button" className="secondary-button" onClick={()=>{manualMode.current=false;if(nativeBarcode){setCameraStatus('Opening native camera…');try{nativeBarcode.postMessage('scan');}catch{setCameraStatus('Native camera unavailable. Enter the barcode below.');}}else setCameraAttempt(value=>value+1);}} style={{minHeight:44}}><Camera size={18}/> {nativeBarcode?'Open camera scanner':'Retry camera'}</button>}
+      {!busy&&cameraStatus!=='Point the camera at the barcode.'&&<button type="button" className="secondary-button" disabled={nativePending} onClick={()=>{manualMode.current=false;if(nativeBarcode)launchNative();else setCameraAttempt(value=>value+1);}} style={{minHeight:44}}><Camera size={18}/> {nativePending?'Opening camera…':nativeBarcode?'Open camera scanner':'Retry camera'}</button>}
       <form onSubmit={enter}>
         <label>Enter barcode manually
           <input value={manual} onFocus={()=>{manualMode.current=true;stopCamera();setCameraStatus('Camera stopped.');}} onChange={event=>{setManual(event.target.value);setSearchedCode('');setLookupError('');setLookupStatus('');}} inputMode="numeric" autoComplete="off" spellCheck={false} disabled={busy} placeholder="EAN or UPC"/>
@@ -207,6 +235,6 @@ export default function BarcodeScanner({onProduct,onClose,findSaved}:Props){
       {searchedCode&&!busy&&<button type="button" className="secondary-button" onClick={()=>onProduct(missingProduct(searchedCode))} style={{minHeight:44,width:'100%'}}>Enter nutrition label yourself</button>}
       <small>Product data: <a href="https://world.openfoodfacts.org/" target="_blank" rel="noreferrer">Open Food Facts</a> (ODbL), community-contributed. Check values against the package before logging.</small>
     </section>
-  </div>;
+  </DialogLayer>;
 }
 export {BarcodeScanner};

@@ -1,5 +1,5 @@
 import {FormEvent,useState} from 'react';
-import {Eye,EyeOff,Leaf,RefreshCw} from 'lucide-react';
+import {Eye,EyeOff,RefreshCw} from 'lucide-react';
 import {supabase} from './supabase';
 import {friendlyAuthErrorKey,generatePassword,passwordIsValid,passwordPolicy,passwordRequirements} from './authValidation';
 import {useTranslation} from 'react-i18next';
@@ -85,7 +85,6 @@ export default function AuthHome({recovery=false,startupDiagnostic=null,onSigned
       <div><span>{t('brand.name')}</span><small>{t('brand.tagline')}</small></div>
     </section>
     <section className="auth-card">
-      <Leaf/>
       <p className="eyebrow">{mode==='signin'?t('auth.signIn.eyebrow'):t('auth.signUp.eyebrow')}</p>
       <h1>{mode==='signin'?t('auth.signIn.title'):t('auth.signUp.title')}</h1>
 

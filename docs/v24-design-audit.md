@@ -1,6 +1,6 @@
 # Fovyn V2.4 — Phase A audit and approval proposal
 
-**Date:** 4 December 2026 (Asia/Makassar) · **Status:** branding revision complete; awaiting revised visual-direction approval.  
+**Date:** 4 December 2026 (Asia/Makassar) · **Status:** final transparent-brand revision approved for implementation.
 **Baseline:** V2.3 production `ce21f0de9282ac710de8d15bfd5d1e377f8d308c`; Development register `ab2c929`.  
 **Visual proposal:** [brand identity sheet, six principal mobile screens, sign-in, native startup and desktop navigation examples](v24-screen-proposals.html). Data is illustrative only; the prototype never communicates with Fovyn or any provider.
 
@@ -115,4 +115,4 @@ One coordinated implementation on Development; specialist ownership boundaries: 
 
 Acceptance gates: full regression suite incl V2.3 data propagation and RLS; data fingerprints/counts for affected authoritative tables; 360×780, 393×852, 412×915 plus landscape/desktop, 200% text, focus, labels/roles, keyboard/save visibility, no overflow, reduced motion; native Back, cold/warm login/restore, camera return, permission/error/empty states, real device only where actually verified. Check all modules and exact workout/PB, nutrition, reading, cycling, goal calculations. Existing live sign-in is visible, but no authenticated fixture exists locally; user device acceptance remains separate. V2.4 release must report measured before/after and any blockers instead of declaring untested behaviour correct.
 
-**Approval checkpoint:** approve the revised established Fovyn identity, warm-stone authentication, charcoal/forest/lime functional palette, compact hierarchy, five-position configurable navigation, and consolidated Log action shown in the prototype. Broad visual implementation and rollout remain stopped until that approval.
+**Approval checkpoint satisfied:** Adam authorised implementation after removing the Today logo tile, using the original transparent growing-F at approximately 47px visible size and retaining the approved compact navigation and palette. The final proposal was visually checked on dark and light backgrounds.

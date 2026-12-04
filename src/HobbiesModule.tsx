@@ -11,6 +11,7 @@ import {
   type HobbyData,
   type HobbyEntry,
 } from "./hobbiesRepository";
+import { DialogLayer } from "./ui";
 const local = (d: Date) =>
   new Date(d.getTime() - d.getTimezoneOffset() * 60000)
     .toISOString()
@@ -52,7 +53,7 @@ function HobbyEditor({
     );
   };
   return (
-    <div className="sheet-shade" onMouseDown={close}>
+    <DialogLayer title={item ? "Edit hobby" : "Add hobby"} close={close} dismissOnBackdrop>
       <form
         className="hobby-editor"
         onMouseDown={(e) => e.stopPropagation()}
@@ -76,7 +77,7 @@ function HobbyEditor({
           }
         }}
       >
-        <button type="button" className="sheet-close" onClick={close}>
+        <button type="button" className="sheet-close" onClick={close} aria-label="Close hobby editor">
           <X />
         </button>
         <p className="eyebrow">{item ? "EDIT" : "+ ADD"} HOBBY</p>
@@ -128,12 +129,12 @@ function HobbyEditor({
           Notes (optional)
           <textarea value={notes} onChange={(e) => setNotes(e.target.value)} />
         </label>
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <button className="save-record" disabled={!name.trim() || !unit.trim()}>
           Save
         </button>
       </form>
-    </div>
+    </DialogLayer>
   );
 }
 function LogEditor({
@@ -184,13 +185,13 @@ function LogEditor({
     }
   };
   return (
-    <div className="sheet-shade" onMouseDown={close}>
+    <DialogLayer title={entry ? "Correct hobby entry" : "Log hobby"} close={close} dismissOnBackdrop busy={busy}>
       <form
         className="hobby-editor"
         onMouseDown={(e) => e.stopPropagation()}
         onSubmit={submit}
       >
-        <button type="button" className="sheet-close" onClick={close}>
+        <button type="button" className="sheet-close" onClick={close} aria-label="Close hobby logger" disabled={busy}>
           <X />
         </button>
         <p className="eyebrow">{entry ? "CORRECT" : "LOG"} HOBBY</p>
@@ -254,12 +255,12 @@ function LogEditor({
             ))}
           </fieldset>
         )}
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <button className="save-record" disabled={busy || !hobbyId}>
           {busy ? "Saving…" : "Save"}
         </button>
       </form>
-    </div>
+    </DialogLayer>
   );
 }
 export default function HobbiesModule({ query = "",initialEntryId }: { query?: string;initialEntryId?:string }) {
@@ -320,7 +321,7 @@ export default function HobbiesModule({ query = "",initialEntryId }: { query?: s
           </button>
         </div>
       </header>
-      {error && <p className="goal-error">{error}</p>}
+      {error && <p className="goal-error" role="alert">{error}</p>}
       <section className="hobby-library">
         <h2>Your Hobbies</h2>
         <div>
@@ -428,3 +429,4 @@ export default function HobbiesModule({ query = "",initialEntryId }: { query?: s
     </div>
   );
 }
+import './hobbies.css';

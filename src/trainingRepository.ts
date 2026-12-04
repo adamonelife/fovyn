@@ -4,6 +4,7 @@ import { supabase } from "./supabase";
 import {notifyActivityChange} from './activityInvalidation';
 import {
   buildWorkout,
+  latestForExercise,
   type Exercise,
   type ExerciseRule,
   type LoggedExercise,
@@ -59,6 +60,17 @@ export async function saveTemplate(input:{id?:string;name:string;description?:st
 }
 export async function setTemplateArchived(id:string,archived:boolean){const owner=await requireOwner(),result=await supabase!.from('training_templates').update({active:!archived,archived_at:archived?new Date().toISOString():null,updated_at:new Date().toISOString()}).eq('id',id).eq('owner_id',owner).select('id').single();fail(archived?'Archive Training template':'Awaken Training template',result.error)}
 export async function duplicateTemplate(id:string){const source=await loadTemplate(id);let name=`${source.name} Copy`,suffix=2;const existing=await listTemplates(true);while(existing.some(item=>item.name.toLowerCase()===name.toLowerCase()))name=`${source.name} Copy ${suffix++}`;return saveTemplate({name,description:source.description??'',exerciseIds:source.exercises.map(item=>item.exerciseId)})}
+/** Never silently truncate progression history at PostgREST's row limit. */
+async function pagedTrainingRows(label,read){const rows=[];for(let offset=0;;offset+=400){const result=await read(offset,offset+399);fail(label,result.error);const page=result.data??[];rows.push(...page);if(page.length<400)return rows;}}
+function trainingBatches(rows){return Array.from({length:Math.ceil(rows.length/100)},(_,i)=>rows.slice(i*100,i*100+100));}
+/** The logger only uses latestForExercise for suggestions and substitutions.
+ * Discover the same latest history row before reading its sets. PB and full
+ * history remain independent and retain every workout and set. */
+export function latestWorkoutRows(sessions,sessionExercises,idToKey):(LoggedExercise&{rowId:string})[]{
+ const dates=new Map(sessions.map(x=>[x.id,x])),grouped=new Map();
+ for(const row of sessionExercises){const session=dates.get(row.session_id),exerciseId=idToKey.get(row.exercise_id);if(!session||!exerciseId)continue;const log={rowId:row.id,sessionId:String(session.legacy_session_id??session.id??''),date:session.performed_on??'',exerciseId,sets:[]};const list=grouped.get(exerciseId)??[];list.push(log);grouped.set(exerciseId,list);}
+ return [...grouped].map(([key,rows])=>latestForExercise(rows,key)).filter(Boolean);
+}
 export async function loadWorkout(
   type: string,
   variant: string,
@@ -78,16 +90,15 @@ export async function loadWorkout(
       .select("*")
       .eq("owner_id", owner)
       .eq("active", true),
-    supabase!
+    pagedTrainingRows('Sessions',(from,to)=>supabase!
       .from("training_sessions")
       .select("id,legacy_session_id,performed_on")
-      .eq("owner_id", owner),
+      .eq("owner_id", owner).order('id').range(from,to)),
     supabase!.from('training_movement_families').select('id,name').eq('owner_id',owner),
     gymId?supabase!.from('training_gym_exercises').select('exercise_id,is_available,is_preferred').eq('owner_id',owner).eq('gym_id',gymId):Promise.resolve({data:[],error:null}),
   ]);
   fail("Exercises", ex.error);
   fail("Rules", ru.error);
-  fail("Sessions", se.error);
   fail('Movement families',familyRows.error);
   fail('Gym exercise availability',availability.error);
   const familyNames=new Map((familyRows.data??[]).map(row=>[row.id,row.name]));
@@ -127,47 +138,18 @@ export async function loadWorkout(
     action: r.action_text ?? "",
     active: r.active,
   }));
-  const sessionIds = (se.data ?? []).map((x) => x.id);
+  const sessionIds = se.map((x) => x.id);
   let logs: LoggedExercise[] = [];
   if (sessionIds.length) {
-    const le = await supabase!
-      .from("training_session_exercises")
-      .select("id,session_id,exercise_id")
-      .in("session_id", sessionIds);
-    fail("History", le.error);
-    const sets = le.data?.length
-      ? await supabase!
-          .from("training_sets")
-          .select("*")
-          .in(
-            "session_exercise_id",
-            le.data.map((x) => x.id),
-          )
-          .order("set_number")
-      : { data: [], error: null };
-    fail("Sets", sets.error);
-    const sessionById = new Map((se.data ?? []).map((x) => [x.id, x]));
-    logs = (le.data ?? [])
-      .map((row) => {
-        const session = sessionById.get(row.session_id);
-        return {
-          sessionId: String(session?.legacy_session_id ?? session?.id ?? ""),
-          date: session?.performed_on ?? "",
-          exerciseId: idToKey.get(row.exercise_id) ?? "",
-          sets: (sets.data ?? [])
-            .filter((s) => s.session_exercise_id === row.id)
-            .map((s) => ({
-              kg:
-                s.load_label === "BW"
-                  ? "0"
-                  : s.load_kg === null
-                    ? ""
-                    : String(s.load_kg),
-              value: s.target_value === null ? null : Number(s.target_value),
-            })),
-        };
-      })
-      .filter((x) => x.exerciseId);
+    // Batches cap URL length independently of history volume. Keep every
+    // session in the candidate scan, so old but still-relevant lifts work.
+    const entries=[];
+    for(const batch of trainingBatches(sessionIds))entries.push(...await pagedTrainingRows('History',(from,to)=>supabase!.from('training_session_exercises').select('id,session_id,exercise_id').in('session_id',batch).order('id').range(from,to)));
+    const latest=latestWorkoutRows(se,entries,idToKey),sets=[];
+    for(const batch of trainingBatches(latest.map(row=>row.rowId)))sets.push(...await pagedTrainingRows('Sets',(from,to)=>supabase!.from('training_sets').select('id,session_exercise_id,set_number,load_kg,load_label,target_value').in('session_exercise_id',batch).order('set_number').order('id').range(from,to)));
+    const setMap=new Map();
+    for(const set of sets){const list=setMap.get(set.session_exercise_id)??[];list.push({kg:set.load_label==='BW'?'0':set.load_kg===null?'':String(set.load_kg),value:set.target_value===null?null:Number(set.target_value)});setMap.set(set.session_exercise_id,list);}
+    logs=latest.map(({rowId,...log})=>({...log,sets:setMap.get(rowId)??[]}));
   }
   if (manual) return { exercises, items: [], rules, logs };
   let templateQuery = supabase!

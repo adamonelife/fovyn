@@ -1,6 +1,6 @@
 # Fovyn V2.4 — Brand preservation and revised design proposal
 
-**Status:** visual approval pending, 4 December 2026. Branding revision only. No production application or native code, data, or asset masters changed.
+**Status:** approved for implementation following Adam's final transparent-mark adjustment, 4 December 2026. Original asset masters unchanged.
 
 ## Authority and original assets
 
@@ -8,7 +8,7 @@ The existing design direction is documented in [Forest V1 approved reference pac
 
 | Asset / implementation | Finding and proposal |
 | --- | --- |
-| `public/brand/forbair-mark.png` | Approved standalone transparent full-colour growing-F, 1254×1254 RGBA. Reuse unchanged; downsample only for delivery. The dark lower half reads well against warm stone; a compact stone tile protects legibility on dark application surfaces. |
+| `public/brand/forbair-mark.png` | Approved standalone transparent full-colour growing-F, 1254×1254 RGBA. Reuse unchanged, directly on charcoal or warm stone. No white tile or recolouring. |
 | `public/brand/forbair-app-icon-charcoal.png` | Existing charcoal icon, 1254×1254 RGB, in the current web manifest and social/Apple touch configuration. Keep as the canonical web/PWA icon treatment. |
 | `public/brand/forbair-app-icon.png` | Existing transparent icon alternative, 1254×1254 RGBA. Preserve as an alternate archived source. |
 | `public/brand/forbair-app-icon-safe.png` | Existing warm-stone icon variant, 1254×1254 RGB, useful for light contexts. Do not swap the live PWA icon in Phase A. |
@@ -27,8 +27,8 @@ All actual mark, charcoal icon, alternate icon and Android/favicon images were v
 The [revised visual design](v24-screen-proposals.html) adds an identity sheet, actual image assets, a compact branded Today header, sign-in example, desktop sidebar, native startup and future Canopy relationship. All metrics and example books are illustrative; prototype buttons cannot change account data.
 
 1. **Fovyn as the master brand:** approved growing-F + current Georgia wordmark; Georgia limited to lockups and brand moments, Manrope/system sans for navigation, controls and readable metrics. Use the tagline sparingly on sign-in/brand sheet, not every module.
-2. **Charcoal + warm stone + forest:** existing `#17191B` canvas, `#F4F2ED` stone/light touchpoint, `#173F34` forest and `#0D3028` deep forest, `#486A44` moss (native existing accent), `#B6D64B` lime for primary actions/current state. New supporting neutrals are subordinate, not a new visual identity. Warm stone tile protects the original full-colour mark on charcoal rather than recolouring it. No UI gradients except the logo's existing artwork.
-3. **Mobile Today:** compact 32px mark tile and 25px wordmark within the existing date/header structure; greeting underneath. Account remains distinct. Other modules use functional titles and do not repeat the logo. The five positions and configurable middle modules are unchanged. Site and mobile share the same functional icon family and forest/lime selected treatment; active states additionally use shape/underline and `aria-current`.
+2. **Charcoal + warm stone + forest:** existing `#17191B` canvas, `#F4F2ED` stone/light touchpoint, `#173F34` forest and `#0D3028` deep forest, `#486A44` moss (native existing accent), `#B6D64B` lime for primary actions/current state. No tile behind the transparent mark and no recolouring. No UI gradients except the logo's existing artwork.
+3. **Mobile Today:** transparent 54px image box (about 47px visible symbol), no added padding or background, next to Georgia wordmark. Account remains distinct. Other modules use functional titles and do not repeat the logo. Five configurable positions unchanged; functional icons use forest/lime selected treatment and `aria-current`. Original mark visually checked on both surfaces. Full lockup on sign-in and onboarding.
 4. **Authentication:** established warm-stone background, small growing-F and serif lockup with tagline, forest-green primary action, simple form. The existing login/create-account and session restoration/error/sign-in-again paths remain intact; this page is a design example only, and does not collect credentials.
 5. **Desktop/web:** compact deep-forest sidebar with subtle mark/name at its top, page titles separate. Native launch uses the same brand on true loading/recovery states, not an artificial delay. Keep unified Android companion untouched until a separate warranted signed UI-only native release; no ingestion changes.
 6. **Future iOS:** use same name, approved mark, icon treatment and semantic tokens with platform-specific safe areas/icons. iOS build is not part of this release. Do not claim present iOS support or distribute an icon derivative without appropriate platform review.
@@ -38,4 +38,4 @@ Sample calculated contrast (palette alone): warm stone/charcoal 15.76:1; seconda
 
 ## Approval boundary
 
-No UI implementation, roadmap feature activation, app release, database change, authentication behavior, Health Connect ingestion, writer change, APK rebuild or paid AI action is authorized by this draft. Await approval of the revised identity and retained compact navigation/layout direction before Phase B.
+Adam approved proceeding after the transparent-mark correction is visually correct. Phase B may proceed within V2.4 scope. No native ingestion/writer change, future roadmap activation, or paid AI.

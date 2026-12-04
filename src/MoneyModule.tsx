@@ -135,9 +135,10 @@ function AccountEditor({
       eyebrow={account ? "EDIT ACCOUNT" : "ADD ACCOUNT"}
       title={account ? "Account details" : "Set up your account"}
       close={close}
+      busy={busy}
       footer={
         <>
-          <Button type="button" variant="text" onClick={close}>
+          <Button type="button" variant="text" onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button
@@ -202,7 +203,7 @@ function AccountEditor({
           />{" "}
           Include in Total Across Accounts
         </label>
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
       </form>
     </Modal>
   );
@@ -251,9 +252,10 @@ function CategoryEditor({
       eyebrow={category ? "EDIT CATEGORY" : "ADD CATEGORY"}
       title="Money Category"
       close={close}
+      busy={busy}
       footer={
         <>
-          <Button type="button" variant="text" onClick={close}>
+          <Button type="button" variant="text" onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button
@@ -289,7 +291,7 @@ function CategoryEditor({
           </select>
         </Field>
         <FunctionalIconPicker value={icon} onChange={setIcon} />
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
       </form>
     </Modal>
   );
@@ -357,9 +359,10 @@ function RecurringEditor({
       eyebrow={item ? "EDIT RECURRING" : "ADD RECURRING"}
       title="Expected Money Item"
       close={close}
+      busy={busy}
       footer={
         <>
-          <Button type="button" variant="text" onClick={close}>
+          <Button type="button" variant="text" onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button
@@ -469,7 +472,7 @@ function RecurringEditor({
             onChange={(event) => setNote(event.target.value)}
           />
         </Field>
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
       </form>
     </Modal>
   );
@@ -583,10 +586,11 @@ function TransactionEditor({
       eyebrow={entry ? "EDIT TRANSACTION" : "NEW TRANSACTION"}
       title="What happened?"
       close={close}
+      busy={busy}
       className="money-transaction-modal"
       footer={
         <>
-          <Button type="button" variant="text" onClick={close}>
+          <Button type="button" variant="text" onClick={close} disabled={busy}>
             Cancel
           </Button>
           <Button
@@ -618,6 +622,7 @@ function TransactionEditor({
             <button
               type="button"
               className={type === value ? "active" : ""}
+              aria-pressed={type === value}
               onClick={() => setType(value)}
               key={value}
             >
@@ -758,7 +763,7 @@ function TransactionEditor({
             ))}
           </fieldset>
         )}
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
       </form>
     </Modal>
   );
@@ -1148,14 +1153,14 @@ function MoneyContent({
   if (loading)
     return (
       <PageContainer className="money-v1">
-        <p className="tracker-loading">Loading Money…</p>
+        <p className="tracker-loading" role="status">Loading Money…</p>
       </PageContainer>
     );
   if (!data.accounts.length)
     return (
       <PageContainer className="money-v1 money-empty-page">
         <PageHeader eyebrow="MONEY" title="Set up your first account." />
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <Card className="money-empty-card">
           <LogEmptyState
             icon={<CircleDollarSign />}
@@ -1194,24 +1199,27 @@ function MoneyContent({
       <PageTabs>
         <button
           className={view === "overview" ? "active" : ""}
+          aria-pressed={view === "overview"}
           onClick={() => setView("overview")}
         >
           Overview
         </button>
         <button
           className={view === "history" ? "active" : ""}
+          aria-pressed={view === "history"}
           onClick={() => setView("history")}
         >
           History
         </button>
         <button
           className={view === "manage" ? "active" : ""}
+          aria-pressed={view === "manage"}
           onClick={() => setView("manage")}
         >
           Manage
         </button>
       </PageTabs>
-      {error && <p className="goal-error">{error}</p>}
+      {error && <p className="goal-error" role="alert">{error}</p>}
       {view === "manage" ? (
         <Manage data={data} reload={load} />
       ) : (

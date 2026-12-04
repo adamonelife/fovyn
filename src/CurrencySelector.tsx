@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useRef, useState } from "react";
 import { Check, Search } from "lucide-react";
 import {
   currencyCodes,
@@ -19,6 +19,7 @@ export default function CurrencySelector({
   disabled?: boolean;
   label?: string;
 }) {
+  const menuId = useId(), trigger = useRef<HTMLButtonElement>(null);
   const [open, setOpen] = useState(false),
     [query, setQuery] = useState("");
   const options = useMemo(() => {
@@ -35,38 +36,45 @@ export default function CurrencySelector({
     ? currencyLabel(value)
     : "Choose a currency";
   return (
-    <label className="currency-selector">
-      {label}
+    <div className="currency-selector" role="group" aria-label={label} onKeyDown={event=>{
+      if(open&&event.key==='Escape'){event.preventDefault();event.stopPropagation();setOpen(false);trigger.current?.focus();}
+    }}>
+      <span>{label}</span>
       <button
+        ref={trigger}
         type="button"
         className="currency-selector-trigger"
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
+        aria-label={`${label}: ${selected}`}
+        aria-controls={open ? menuId : undefined}
       >
         {selected}
       </button>
       {open && !disabled && (
-        <div className="currency-selector-menu">
+        <div className="currency-selector-menu" id={menuId}>
           <label>
-            <Search />
+            <Search aria-hidden="true" />
             <input
+              type="search"
+              aria-label="Search currencies"
               autoFocus
               value={query}
               onChange={(event) => setQuery(event.target.value)}
               placeholder="Search name, code or country"
             />
           </label>
-          <div role="listbox" aria-label="Currencies">
+          <div role="group" aria-label="Currencies">
             {options.map((code) => (
               <button
                 type="button"
-                role="option"
-                aria-selected={code === value}
+                aria-pressed={code === value}
                 onClick={() => {
                   onChange(code);
                   setOpen(false);
                   setQuery("");
+                  trigger.current?.focus();
                 }}
                 key={code}
               >
@@ -82,6 +90,6 @@ export default function CurrencySelector({
           Currency cannot be changed after transactions have been recorded.
         </small>
       )}
-    </label>
+    </div>
   );
 }

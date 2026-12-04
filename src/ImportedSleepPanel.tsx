@@ -1,4 +1,5 @@
 import {useEffect,useState} from 'react';
+import './recovery-programmes.css';
 import {Moon,RefreshCw} from 'lucide-react';
 import {loadImportedSleepHistory,overlapsManualSleep,type ImportedSleepEntry,type SleepEntry} from './sleepRepository';
 import {subscribeActivityChanges} from './activityInvalidation';

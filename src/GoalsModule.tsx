@@ -6,7 +6,7 @@ import {addGoalRecord,createGoal,deleteEmptyGoal,deleteGoalRecord,listGoals,load
 import GrovesPanel from './GrovesPanel';
 import {formatDisplayLabel} from './displayLabels';
 import {fovynDateKey,shiftDateKey} from './fovynDate';
-import {LogDatePicker} from './ui';
+import {DialogLayer,LogDatePicker} from './ui';
 import TreeThumbnail from './TreeThumbnail';
 import TreeGuide from './TreeGuide';
 import {activePresentation as productPresentation} from './adam/presentation';
@@ -24,8 +24,8 @@ function SignIn({onDone}:{onDone:()=>void}){
 <Leaf/>
 <h1>Your Goals grow here.</h1>
 <p>Sign in to load your private Goals and progress.</p>
-<input placeholder="Email" value={email} onChange={e=>setEmail(e.target.value)}/>
-<input type="password" placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)}/>{error&&<p className="goal-error">{error}</p>}<button onClick={async()=>{setError('');const{error}=await supabase!.auth.signInWithPassword({email,password});if(error)setError(error.message);else onDone();}}>Sign in</button>
+<input type="email" autoComplete="username" aria-label="Email" placeholder="Email" value={email} onChange={e=>setEmail(e.target.value)}/>
+<input type="password" autoComplete="current-password" aria-label="Password" placeholder="Password" value={password} onChange={e=>setPassword(e.target.value)}/>{error&&<p className="goal-error" role="alert">{error}</p>}<button onClick={async()=>{setError('');const{error}=await supabase!.auth.signInWithPassword({email,password});if(error)setError(error.message);else onDone();}}>Sign in</button>
 </div>;
 }
 
@@ -61,9 +61,9 @@ function Editor({options,goal,initialTrackerId='',first=false,close,saved}:{opti
   useEffect(()=>{if(measurement!=='custom'&&!units.some(x=>x.key===unit))setUnit(units[0]?.key??'');},[measurement,metric]);
   const input=():GoalInput=>({title:title.trim(),description:description.trim(),areaKey:area,subcategoryId:subcategory||undefined,goalKind:kind,priority,negotiability,startsOn,endsOn:endsOn||undefined,measurementType:measurement,unitKey:unit||undefined,customUnit:customUnit.trim()||undefined,operator,targetMin:Number(targetMin),targetMax:targetMax===''?undefined:Number(targetMax),period,aggregation,trackerId:trackerId||undefined,trackerModule:'metrics',trackerName:title.trim(),binding:{progress_metric:metric||null,progress_category_key:definition?.category?category||null:null,progress_currency:definition?.measurement==='money'?currency:null}});
   const valid=title.trim()&&Number.isFinite(Number(targetMin))&&(operator!=='range'||Number.isFinite(Number(targetMax)))&&(measurement!=='custom'||customUnit.trim())&&(Boolean(goal)||startsOn>=recentGoalStart(options.timezone))&&(!metric||Boolean(unit));
-  return <div className="sheet-shade" onMouseDown={close}>
+  return <DialogLayer title={goal?'Edit Goal':'Add Goal'} close={close} dismissOnBackdrop busy={saving}>
 <section className="goal-editor-v1" onMouseDown={e=>e.stopPropagation()}>
-<button className="sheet-close" onClick={close} aria-label="Close">
+<button className="sheet-close" onClick={close} aria-label="Close Goal editor" disabled={saving}>
 <X/>
 </button>
 <p className="eyebrow">{goal?'EDIT GOAL':'+ ADD GOAL'}</p>
@@ -130,12 +130,12 @@ function Editor({options,goal,initialTrackerId='',first=false,close,saved}:{opti
 </label>
 </div>{error&&<p className="goal-error">{error}</p>}<button className="save-record" disabled={!valid||saving} onClick={async()=>{setSaving(true);setError('');try{goal?await updateGoal(goal,input()):await createGoal(input());saved();}catch(e){setError(e instanceof Error?e.message:'Unable to save Goal')}finally{setSaving(false)}}}>{saving?'Saving…':goal?'Save Goal changes':'Add Goal'}</button>
 </section>
-</div>;
+</DialogLayer>;
 }
 
-function MetadataEditor({goal,options,close,saved}:{goal:GoalBundle;options:Options;close:()=>void;saved:()=>void}){const[title,setTitle]=useState(goal.title),[description,setDescription]=useState(goal.description??''),[area,setArea]=useState(goal.area_key),[subcategory,setSubcategory]=useState(goal.subcategory_id??''),[priority,setPriority]=useState(goal.presentation_priority),[error,setError]=useState(''),[busy,setBusy]=useState(false);return <div className="sheet-shade" onMouseDown={close}>
+function MetadataEditor({goal,options,close,saved}:{goal:GoalBundle;options:Options;close:()=>void;saved:()=>void}){const[title,setTitle]=useState(goal.title),[description,setDescription]=useState(goal.description??''),[area,setArea]=useState(goal.area_key),[subcategory,setSubcategory]=useState(goal.subcategory_id??''),[priority,setPriority]=useState(goal.presentation_priority),[error,setError]=useState(''),[busy,setBusy]=useState(false);return <DialogLayer title="Edit Goal details" close={close} dismissOnBackdrop busy={busy}>
 <section className="goal-editor-v1" onMouseDown={e=>e.stopPropagation()}>
-<button className="sheet-close" onClick={close} aria-label="Close">
+<button className="sheet-close" onClick={close} aria-label="Close Goal details editor" disabled={busy}>
 <X/>
 </button>
 <p className="eyebrow">EDIT GOAL</p>
@@ -159,11 +159,11 @@ function MetadataEditor({goal,options,close,saved}:{goal:GoalBundle;options:Opti
 </label>
 </div>{error&&<p className="goal-error">{error}</p>}<button className="save-record" disabled={!title.trim()||busy} onClick={async()=>{setBusy(true);try{await updateGoalMetadata(goal,{title,description,areaKey:area,subcategoryId:subcategory||undefined,priority});saved()}catch(e){setError(e instanceof Error?e.message:'Unable to edit Goal')}finally{setBusy(false)}}}>{busy?'Saving…':'Save Goal details'}</button>
 </section>
-</div>}
+</DialogLayer>}
 
-function PruneEditor({goal,options,close,saved}:{goal:GoalBundle;options:Options;close:()=>void;saved:()=>void}){const rule=goal.rule!,unit=options.units.find(x=>x.key===rule.unit_key)?.symbol??rule.custom_unit??'',[operator,setOperator]=useState<TargetOperator>(rule.target_operator),[targetMin,setTargetMin]=useState(String(rule.target_min)),[targetMax,setTargetMax]=useState(String(rule.target_max??'')),[period,setPeriod]=useState<GoalPeriod>(rule.period),[aggregation,setAggregation]=useState<Aggregation>(rule.aggregation),[error,setError]=useState(''),[busy,setBusy]=useState(false);const valid=Number.isFinite(Number(targetMin))&&(operator!=='range'||Number.isFinite(Number(targetMax)));return <div className="sheet-shade" onMouseDown={close}>
+function PruneEditor({goal,options,close,saved}:{goal:GoalBundle;options:Options;close:()=>void;saved:()=>void}){const rule=goal.rule!,unit=options.units.find(x=>x.key===rule.unit_key)?.symbol??rule.custom_unit??'',[operator,setOperator]=useState<TargetOperator>(rule.target_operator),[targetMin,setTargetMin]=useState(String(rule.target_min)),[targetMax,setTargetMax]=useState(String(rule.target_max??'')),[period,setPeriod]=useState<GoalPeriod>(rule.period),[aggregation,setAggregation]=useState<Aggregation>(rule.aggregation),[error,setError]=useState(''),[busy,setBusy]=useState(false);const valid=Number.isFinite(Number(targetMin))&&(operator!=='range'||Number.isFinite(Number(targetMax)));return <DialogLayer title="Change Goal target" close={close} dismissOnBackdrop busy={busy}>
 <section className="goal-editor-v1" onMouseDown={e=>e.stopPropagation()}>
-<button className="sheet-close" onClick={close} aria-label="Close">
+<button className="sheet-close" onClick={close} aria-label="Close Goal target editor" disabled={busy}>
 <X/>
 </button>
 <p className="eyebrow">PRUNE GOAL</p>
@@ -199,7 +199,7 @@ function PruneEditor({goal,options,close,saved}:{goal:GoalBundle;options:Options
 </label>
 </div>{error&&<p className="goal-error">{error}</p>}<button className="save-record" disabled={!valid||busy} onClick={async()=>{setBusy(true);try{await pruneGoal(goal,{operator,targetMin:Number(targetMin),targetMax:targetMax===''?undefined:Number(targetMax),period,aggregation});saved()}catch(e){setError(e instanceof Error?e.message:'Unable to Prune Goal')}finally{setBusy(false)}}}>{busy?'Pruning…':'Confirm prospective Prune'}</button>
 </section>
-</div>}
+</DialogLayer>}
 
 function Detail({goal,options,close,changed,openLog,openSource}:{goal:GoalBundle;options:Options;close:()=>void;changed:()=>void;openLog?:(module:string,name:string)=>void;openSource?:(module:string,id?:string,date?:string,sourceType?:string)=>void}){
   const[editing,setEditing]=useState<'details'|'prune'|null>(null),[guideOpen,setGuideOpen]=useState(false),[value,setValue]=useState(''),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
@@ -212,9 +212,9 @@ function Detail({goal,options,close,changed,openLog,openSource}:{goal:GoalBundle
   if(editing==='details')return <Editor options={options} goal={goal} close={()=>setEditing(null)} saved={()=>{setEditing(null);changed();close()}}/>;
   if(editing==='prune')return <PruneEditor options={options} goal={goal} close={()=>setEditing(null)} saved={()=>{setEditing(null);changed();close()}}/>;
   if(productPresentation.forest&&guideOpen)return <TreeGuide goal={{title:goal.title,tree_stage:goal.tree_stage,tree_asset_key:goal.tree_asset_key,tree_species:goal.tree_species}} close={()=>setGuideOpen(false)}/>;
-  return <div className="sheet-shade" onMouseDown={close}>
+  return <DialogLayer title={goal.title} close={close} dismissOnBackdrop busy={busy}>
 <section className="goal-detail-v1" onMouseDown={e=>e.stopPropagation()}>
-<button className="sheet-close" onClick={close} aria-label="Close">
+<button className="sheet-close" onClick={close} aria-label="Close Goal" disabled={busy}>
 <X/>
 </button>
 <p className="eyebrow">{formatDisplayLabel(goal.area_key)} · {formatDisplayLabel(goal.status)} Goal</p>
@@ -234,8 +234,8 @@ function Detail({goal,options,close,changed,openLog,openSource}:{goal:GoalBundle
 </section>}{goal.status==='active'&&!goal.progress_metric&&<section className="goal-contribute">
 <h3>Log a real contribution</h3>
 <LogDatePicker selectedDate={occurrenceDate} today={currentDate} minDate={minimumDate} maxDate={currentDate} existingDates={goal.records.map(record=>fovynDateKey(options.timezone,new Date(record.occurred_at)))} onSelect={setOccurrenceDate}/>{goal.records.some(record=>fovynDateKey(options.timezone,new Date(record.occurred_at))===occurrenceDate)&&<p className="log-date-note">A contribution already exists on this date. Logging will add another.</p>}<div>
-<input type="number" inputMode="decimal" step="any" value={value} onChange={e=>setValue(e.target.value)} placeholder={`Value ${unit}`}/>
-<input value={note} onChange={e=>setNote(e.target.value)} placeholder="Optional note"/>
+<input type="number" inputMode="decimal" step="any" aria-label={`Contribution value ${unit}`} value={value} onChange={e=>setValue(e.target.value)} placeholder={`Value ${unit}`}/>
+<input aria-label="Optional contribution note" value={note} onChange={e=>setNote(e.target.value)} placeholder="Optional note"/>
 <button disabled={busy||!Number.isFinite(Number(value))||value==='' } onClick={async()=>{if(submitGuard.current)return;submitGuard.current=true;try{await act(()=>addGoalRecord(goal,Number(value),occurrenceDate,options.timezone,note))}finally{submitGuard.current=false}}}>
 <Plus/> Log</button>
 </div>
@@ -243,8 +243,8 @@ function Detail({goal,options,close,changed,openLog,openSource}:{goal:GoalBundle
 <h3>{goal.progress_metric?'Source records this period':'Contribution history'}</h3>{(goal.progress_metric?goal.progressRecords:goal.records).slice().sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).map(r=>
 <div key={r.id}>{correcting?.id===r.id?<div className="record-correction">
 <input aria-label="Contribution date" type="date" min={minimumDate} max={currentDate} value={correctedDate} onChange={e=>setCorrectedDate(e.target.value)}/>
-<input type="number" inputMode="decimal" step="any" value={correctedValue} onChange={e=>setCorrectedValue(e.target.value)}/>
-<input value={correctedNote} onChange={e=>setCorrectedNote(e.target.value)}/>
+<input type="number" inputMode="decimal" step="any" aria-label="Corrected contribution value" value={correctedValue} onChange={e=>setCorrectedValue(e.target.value)}/>
+<input aria-label="Corrected contribution note" value={correctedNote} onChange={e=>setCorrectedNote(e.target.value)}/>
 <button disabled={busy||correctedValue===''} onClick={()=>act(()=>updateGoalRecord(goal,r,Number(correctedValue),correctedDate,options.timezone,correctedNote))}>Save</button>
 <button onClick={()=>setCorrecting(null)}>Cancel</button>
 </div>:<>
@@ -281,7 +281,7 @@ function Detail({goal,options,close,changed,openLog,openSource}:{goal:GoalBundle
 <Square/> End</button>}{!goal.records.length&&!goal.progress_metric&&<button className="danger" onClick={()=>{if(confirm('Delete this empty Goal permanently?'))act(()=>deleteEmptyGoal(goal))}}>
 <Trash2/> Delete</button>}</div>
 </section>
-</div>;
+</DialogLayer>;
 }
 
 export default function GoalsModule({onFirstSetupComplete,initialTrackerId='',initialGoalId,startCreating=false,onInitialGoalHandled,onInitialTrackerHandled,openLog,openSource}:{onFirstSetupComplete?:()=>Promise<void>|void;initialTrackerId?:string;initialGoalId?:string;startCreating?:boolean;onInitialGoalHandled?:()=>void;onInitialTrackerHandled?:()=>void;openLog?:(module:string,name:string)=>void;openSource?:(module:string,id?:string,date?:string,sourceType?:string)=>void}={}){
@@ -293,7 +293,7 @@ export default function GoalsModule({onFirstSetupComplete,initialTrackerId='',in
   useEffect(()=>{if(initialGoalId&&goals.length){const goal=goals.find(g=>g.id===initialGoalId);if(goal){setSelected(goal);onInitialGoalHandled?.();}}},[initialGoalId,goals]);
   useEffect(()=>{if(startCreating)onInitialGoalHandled?.();},[startCreating]);
   const visible=useMemo(()=>goals.filter(g=>filter==='primary'||filter==='secondary'?g.status==='active'&&g.presentation_priority===filter:g.status===filter),[goals,filter]);
-  if(!sessionChecked||loading)return <div className="page-wrap goals-loading">Loading Goals…</div>;
+  if(!sessionChecked||loading)return <div className="page-wrap goals-loading" role="status">Loading Goals…</div>;
   if(!signedIn)return <div className={productPresentation.forest?"page-wrap":"page-wrap goals-without-forest"}>
 <SignIn onDone={load}/>
 </div>;
@@ -303,15 +303,15 @@ export default function GoalsModule({onFirstSetupComplete,initialTrackerId='',in
 <p className="eyebrow">GOALS</p>
 <h1>Your goals.</h1>
 </div>{view==='goals'&&<button className="soft-button" onClick={()=>setCreating(true)}>
-<Plus size={17}/> Add Goal</button>}</header>{error&&<p className="goal-error">{error}</p>}<div className="goals-view-switch">
-<button className={view==='goals'?'active':''} onClick={()=>setView('goals')}>Goals</button>
-<button className={view==='groves'?'active':''} onClick={()=>setView('groves')}>Groves</button>
+<Plus size={17}/> Add Goal</button>}</header>{error&&<p className="goal-error" role="alert">{error}</p>}<div className="goals-view-switch" aria-label="Goals views">
+<button aria-pressed={view==='goals'} className={view==='goals'?'active':''} onClick={()=>setView('goals')}>Goals</button>
+<button aria-pressed={view==='groves'} className={view==='groves'?'active':''} onClick={()=>setView('groves')}>Groves</button>
 </div>{view==='groves'?<GrovesPanel goals={goals}/>:<>
 <div className="goal-tabs goal-tabs-primary">{(['primary','secondary'] as const).map(x=>
-<button className={filter===x?'active':''} onClick={()=>setFilter(x)} key={x}>{formatDisplayLabel(x)}</button>)}</div>
+<button aria-pressed={filter===x} className={filter===x?'active':''} onClick={()=>setFilter(x)} key={x}>{formatDisplayLabel(x)}</button>)}</div>
 <div className="goal-tabs goal-tabs-secondary">{(['dormant','completed','ended'] as const).map(x=>
-<button className={filter===x?'active':''} onClick={()=>setFilter(x)} key={x}>{formatDisplayLabel(x,{dormant:productPresentation.forest?'Dormant Woods':'Dormant Goals'})}</button>)}</div>
-<div className="goals-list">{visible.map(goal=>{const unit=goal.progress_currency??goal.recordCurrency??options.units.find(x=>x.key===goal.rule?.unit_key)?.symbol??goal.rule?.custom_unit??'';const progress=goal.rule?goalProgress(goal.rule,goal.progressRecords,new Date(),options.weekStartsOn,goal.starts_on,goal.ends_on,options.timezone):{actual:0,percent:0,hasData:false};return <article className="goal-card" key={goal.id} onClick={()=>setSelected(goal)}>
+<button aria-pressed={filter===x} className={filter===x?'active':''} onClick={()=>setFilter(x)} key={x}>{formatDisplayLabel(x,{dormant:productPresentation.forest?'Dormant Woods':'Dormant Goals'})}</button>)}</div>
+<div className="goals-list">{visible.map(goal=>{const unit=goal.progress_currency??goal.recordCurrency??options.units.find(x=>x.key===goal.rule?.unit_key)?.symbol??goal.rule?.custom_unit??'';const progress=goal.rule?goalProgress(goal.rule,goal.progressRecords,new Date(),options.weekStartsOn,goal.starts_on,goal.ends_on,options.timezone):{actual:0,percent:0,hasData:false};return <article className="goal-card" key={goal.id}>
 {productPresentation.forest&&<TreeThumbnail stage={goal.tree_stage} assetKey={goal.tree_asset_key} species={goal.tree_species}/>}
 <div className="goal-info">
 <span>{options.areas.find(x=>x.key===goal.area_key)?.name??formatDisplayLabel(goal.area_key)} · {formatDisplayLabel(goal.negotiability)}</span>
@@ -326,11 +326,11 @@ export default function GoalsModule({onFirstSetupComplete,initialTrackerId='',in
 <span>
 <b>{formatDisplayLabel(goal.goal_kind)}</b> Goal</span>
 </div>
-<div className="goal-progress">
+<div className="goal-progress" role="meter" aria-label={`${goal.title} progress`} aria-valuemin={0} aria-valuemax={Math.max(100,Math.round(progress.percent))} aria-valuenow={Math.round(progress.percent)} aria-valuetext={`${Math.round(progress.percent)}% current period`}>
 <i style={{width:`${progress.percent}%`}}/>
 </div>
 </div>
-<button className="goal-open">
+<button className="goal-open" onClick={()=>setSelected(goal)} aria-label={`View Goal: ${goal.title}`}>
 <ChevronRight/>
 </button>
 </article>})}{!visible.length&&<div className="empty-state">

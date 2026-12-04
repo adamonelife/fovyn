@@ -22,7 +22,7 @@ import {
 import type { AreaRow, SubcategoryRow } from "./goalsRepository";
 import { dateWeekday, shiftDateKey, watchFovynDay } from "./fovynDate";
 import { formatDisplayLabel } from "./displayLabels";
-import { LogDatePicker, LogViewSelector, type LogViewSelection } from "./ui";
+import { DialogLayer, LogDatePicker, LogViewSelector, type LogViewSelection } from "./ui";
 import {
   FunctionalIcon,
   FunctionalIconPicker,
@@ -74,7 +74,7 @@ function Editor({
     endsOn: endsOn || undefined,
   };
   return (
-    <div className="sheet-shade" onMouseDown={close}>
+    <DialogLayer title="Add habit" close={close} dismissOnBackdrop>
       <section
         className="habit-v1-editor"
         onMouseDown={(e) => e.stopPropagation()}
@@ -253,7 +253,7 @@ function Editor({
             ))}
           </div>
         )}
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <button
           className="save-record"
           disabled={
@@ -275,7 +275,7 @@ function Editor({
           Add habit
         </button>
       </section>
-    </div>
+    </DialogLayer>
   );
 }
 function Record({
@@ -308,7 +308,7 @@ function Record({
         ? "YESTERDAY"
         : date;
   return (
-    <div className="sheet-shade" onMouseDown={close}>
+    <DialogLayer title={`Log ${habit.name}`} close={close} dismissOnBackdrop>
       <section
         className="habit-record-sheet"
         onMouseDown={(e) => e.stopPropagation()}
@@ -363,7 +363,7 @@ function Record({
           Optional note
           <textarea value={note} onChange={(e) => setNote(e.target.value)} />
         </label>
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <button
           className="save-record"
           onClick={async () => {
@@ -384,7 +384,7 @@ function Record({
           Save {label.toLowerCase()}
         </button>
       </section>
-    </div>
+    </DialogLayer>
   );
 }
 export default function HabitsModule({ query = "",initialEntryId,initialHabitId,initialDate }: { query?: string;initialEntryId?:string;initialHabitId?:string;initialDate?:string }) {
@@ -494,7 +494,7 @@ export default function HabitsModule({ query = "",initialEntryId,initialHabitId,
           <Plus /> Add habit
         </button>
       </header>
-      {error && <p className="goal-error">{error}</p>}
+      {error && <p className="goal-error" role="alert">{error}</p>}
       <LogViewSelector
         value={view}
         selectedDate={view === "date" ? date : undefined}

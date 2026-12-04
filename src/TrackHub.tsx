@@ -1,23 +1,9 @@
 import { useEffect, useState } from "react";
-import AllLogModule from "./AllLogModule";
-import ActivityModule from "./ActivityModule";
-import AlcoholModule from "./AlcoholModule";
-import HabitsModule from "./HabitsModule";
-import HobbiesModule from "./HobbiesModule";
-import MetricsModule from "./MetricsModule";
-import MoneyModule from "./MoneyModule";
-import NotesModule from "./NotesModule";
-import NutritionModule from "./NutritionModule";
-import RecoveryModule from "./RecoveryModule";
-import RoutinesModule from "./RoutinesModule";
-import SleepModule from "./SleepModule";
-import SocialModule from "./SocialModule";
-import TrackModule from "./TrackModule";
-import WorkoutModule from "./WorkoutModule";
+import {AllLogModule,ActivityModule,AlcoholModule,HabitsModule,HobbiesModule,MetricsModule,MoneyModule,NotesModule,NutritionModule,RecoveryModule,RoutinesModule,SleepModule,SocialModule,TrackModule,WorkoutModule,TrainingHistorySheet,RouteBoundary} from './lazyRoutes';
 import LogShell, { type LogView } from "./LogShell";
-import TrainingHistorySheet from './TrainingHistorySheet';
 import type {HistoryItem} from './historyRepository';
 import type {Tracker} from './trackerRepository';
+import type {ModulePage} from './v24Navigation';
 export type LogEditTarget = { view: LogView; id: string; date: string };
 
 export default function TrackHub({
@@ -32,6 +18,7 @@ export default function TrackHub({
   openReading,
   openWeekly,
   initialTrainingId,
+  section='Log',selectView,openTraining,openHistory:openSourceRecord,onQuickLogHandled,
 }: {
   onFirstSetupComplete?: () => Promise<void> | void;
   initialView?: LogView;
@@ -46,6 +33,11 @@ export default function TrackHub({
   openReading?:(entryId?:string,date?:string)=>void;
   openWeekly?:(entryId?:string,date?:string)=>void;
   initialTrainingId?:string;
+  section?:ModulePage;
+  selectView?:(view:LogView,target?:LogEditTarget,query?:string)=>void;
+  openTraining?:()=>void;
+  openHistory?:(item:HistoryItem)=>void;
+  onQuickLogHandled?:()=>void;
 } = {}) {
   const [view, setView] = useState<LogView>(
     onFirstSetupComplete ? "manage" : (editTarget?.view ?? initialView),
@@ -56,6 +48,7 @@ export default function TrackHub({
   const [historyTarget,setHistoryTarget]=useState<LogEditTarget>();
   useEffect(()=>{if(openTrainingSignal>0)setWorkout(true)},[openTrainingSignal]);
   const [query, setQuery] = useState(initialQuery);
+  const [pickerSignal,setPickerSignal]=useState(0);
   useEffect(() => {
     if (quickLogSignal > 0) {
       setView("all");
@@ -64,7 +57,13 @@ export default function TrackHub({
   }, [quickLogSignal]);
   const currentTarget=historyTarget??editTarget;
   const editId = currentTarget?.view === view ? currentTarget.id : undefined;
+  const chooseView=(next:LogView,target?:LogEditTarget,q='')=>{
+    if(selectView){selectView(next,target,q);return;}
+    setView(next);setHistoryTarget(target);setQuery(q);
+  };
+  const startWorkout=()=>openTraining?openTraining():setWorkout(true);
   function openHistory(item:HistoryItem){
+    if(openSourceRecord){openSourceRecord(item);return;}
     const date=item.dateKey??item.occurredAt.slice(0,10);
     if(item.kind==='training'){setTrainingRecord(item.id);return;}
     if(item.kind==='reading'){openReading?.(item.source==='weekly_activity_entries'?item.id:undefined,date);return;}
@@ -75,9 +74,9 @@ export default function TrackHub({
   }
   function openTrackerSource(tracker:Tracker){
     if(tracker.name.trim().toLowerCase()==='reading'){openReading?.();return;}
-    if(tracker.module==='training'){setWorkout(true);return;}
+    if(tracker.module==='training'){startWorkout();return;}
     const next=(tracker.module==='medication'?'recovery':tracker.module) as LogView;
-    setHistoryTarget(undefined);setView(next);setQuery(tracker.name);
+    chooseView(next,undefined,tracker.name);
   }
   const content =
     view === "habits" ? (
@@ -95,7 +94,7 @@ export default function TrackHub({
       <ActivityModule
         query={query}
         initialEntryId={editId}
-        manage={() => setView("manage")}
+        manage={() => chooseView("manage")}
       />
     ) : view === "nutrition" ? (
       <NutritionModule query={query} initialEntryId={editId} />
@@ -107,13 +106,13 @@ export default function TrackHub({
       <SocialModule
         query={query}
         initialEntryId={editId}
-        manage={() => setView("manage")}
+        manage={() => chooseView("manage")}
       />
     ) : view === "alcohol" ? (
       <AlcoholModule
         query={query}
         initialEntryId={editId}
-        manage={() => setView("manage")}
+        manage={() => chooseView("manage")}
       />
     ) : view === "sleep" ? (
       <SleepModule query={query} initialEntryId={editId} />
@@ -121,7 +120,7 @@ export default function TrackHub({
       <RecoveryModule
         query={query}
         initialEntryId={editId}
-        manage={() => setView("manage")}
+        manage={() => chooseView("manage")}
       />
     ) : view === "notes" ? (
       <NotesModule query={query} initialEntryId={editId} />
@@ -129,7 +128,7 @@ export default function TrackHub({
       <div className="manage-shell">
         <TrackModule
           onFirstSetupComplete={onFirstSetupComplete}
-          onRoutines={() => setView("routines")}
+          onRoutines={() => chooseView("routines")}
           onMakeGoal={onMakeGoal}
         />
       </div>
@@ -138,37 +137,35 @@ export default function TrackHub({
     <>
       <LogShell
         view={view}
-        select={(next) => {
-          setView(next);
-          setHistoryTarget(undefined);
-          setQuery("");
-        }}
-        openTraining={() => setWorkout(true)}
+        section={section}
+        select={chooseView}
+        openPicker={()=>setPickerSignal(value=>value+1)}
         query={query}
         setQuery={setQuery}
       >
-        {view === "all" ? (
+        <RouteBoundary routeKey={view}>{view === "all" ? (
           <AllLogModule
-            manage={() => setView("manage")}
+            manage={() => chooseView("manage")}
             query={query}
-            quickLogSignal={quickLogSignal}
+            quickLogSignal={quickLogSignal+pickerSignal}
+            onQuickLogHandled={onQuickLogHandled}
             openRecord={openHistory}
             openTrackerSource={openTrackerSource}
             openReading={openReading}
             openWeekly={openWeekly}
-            openTraining={()=>setWorkout(true)}
+            openTraining={startWorkout}
           />
         ) : (
           <div key={`${view}:${editId??''}`}>{content}</div>
-        )}
+        )}</RouteBoundary>
       </LogShell>
       {workout && (
-        <WorkoutModule
+        <RouteBoundary routeKey="workout" close={()=>setWorkout(false)}><WorkoutModule
           close={() => setWorkout(false)}
           onSaved={() => setWorkout(false)}
-        />
+        /></RouteBoundary>
       )}
-      {trainingRecord&&<TrainingHistorySheet id={trainingRecord} close={()=>setTrainingRecord(undefined)} saved={()=>setTrainingRecord(undefined)}/>}
+      {trainingRecord&&<RouteBoundary routeKey={trainingRecord} close={()=>setTrainingRecord(undefined)}><TrainingHistorySheet id={trainingRecord} close={()=>setTrainingRecord(undefined)} saved={()=>setTrainingRecord(undefined)}/></RouteBoundary>}
     </>
   );
 }

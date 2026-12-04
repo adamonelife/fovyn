@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import './history-management.css';
 import {
   Activity,
   CalendarDays,
@@ -18,7 +19,7 @@ import {
   type HistoryItem,
 } from "./historyRepository";
 import TrainingHistorySheet from "./TrainingHistorySheet";
-import { LogEmptyState } from "./ui";
+import { DialogLayer, LogEmptyState } from "./ui";
 import { FunctionalIcon } from "./functionalIcons";
 import { shiftDateKey, watchFovynDay } from "./fovynDate";
 
@@ -305,18 +306,19 @@ export default function HistoryModule({
   );
   const openItem = (item: HistoryItem) =>
     item.kind === "training" ? setSelectedTraining(item.id) : openLog(item);
-  if (error && !data) return <div className="history-loading">{error}</div>;
-  if (!data) return <div className="history-loading">Loading History…</div>;
+  if (error && !data) return <div className="history-loading" role="alert">{error}</div>;
+  if (!data) return <div className="history-loading" role="status">Loading History…</div>;
   const deleteDialog = deleting && (
-    <div
+    <DialogLayer
       className="sheet-shade history-delete-shade"
-      onMouseDown={() => !deletingBusy && setDeleting(undefined)}
+      title="Delete this entry?"
+      role="alertdialog"
+      close={() => setDeleting(undefined)}
+      busy={deletingBusy}
+      dismissOnBackdrop
     >
       <section
         className="history-delete-dialog"
-        role="alertdialog"
-        aria-modal="true"
-        aria-labelledby="history-delete-title"
         onMouseDown={(event) => event.stopPropagation()}
       >
         <h2 id="history-delete-title">Delete this entry?</h2>
@@ -330,11 +332,12 @@ export default function HistoryModule({
           })}
         </time>
         <small>This will remove it from your Fovyn history.</small>
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <footer>
           <button
             type="button"
             disabled={deletingBusy}
+            data-dialog-initial-focus
             onClick={() => setDeleting(undefined)}
           >
             Cancel
@@ -367,7 +370,7 @@ export default function HistoryModule({
           </button>
         </footer>
       </section>
-    </div>
+    </DialogLayer>
   );
   if (mode === "calendar") {
     const date = selectedDay ?? data.today,

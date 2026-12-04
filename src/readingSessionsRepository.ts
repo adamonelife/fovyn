@@ -2,7 +2,7 @@ import {supabase} from './supabase';
 import {fovynDateInstant,fovynDateKey,shiftDateKey,dateWeekday} from './fovynDate';
 import type {WeeklyEntry} from './weeklyDomain';
 import {activityWindow} from './activityProjection';
-import {loadActivityProjection} from './activityProjectionRepository';
+import {collectActivityPages,loadActivityProjection} from './activityProjectionRepository';
 
 export const readingHistoryPageSize=50;
 const fields='id,category_key,amount,occurred_at,book_id,medium';
@@ -47,15 +47,13 @@ export async function loadReadingEntry(ownerId:string,isTest:boolean,id:string):
 }
 
 export async function loadReadingWeekMinutes(ownerId:string,isTest:boolean,timezone:string){
- const{start,end}=readingWeekRange(timezone);let total=0;
+ const{start,end}=readingWeekRange(timezone);
  const window=activityWindow(fovynDateKey(timezone,new Date(start)),fovynDateKey(timezone,new Date(end)),timezone);
  // A legacy reading tracker or hobby remains independently editable in its
  // source module. Include its measured time in the same weekly total.
- const legacy=await loadActivityProjection(ownerId,window,['tracking_records','hobby_entries']);
- total=legacy.reduce((sum,row)=>sum+(row.measurements.readingMinutes??0),0);
- // Date-bounded aggregation; page to avoid silently undercounting unusual weeks.
- for(let offset=0;;offset+=250){
-  const result=await supabase.from('weekly_activity_entries').select('amount').eq('owner_id',ownerId).eq('is_test',isTest).eq('category_key','reading').is('deleted_at',null).gte('occurred_at',start).lt('occurred_at',end).order('id').range(offset,offset+249);
-  fail(result.error);const rows=result.data??[];total+=rows.reduce((sum,row)=>sum+Number(row.amount),0);if(rows.length<250)return total;
- }
+ const [legacy,entries]=await Promise.all([
+  loadActivityProjection(ownerId,window,['tracking_records','hobby_entries']),
+  collectActivityPages((from,to)=>supabase.from('weekly_activity_entries').select('amount').eq('owner_id',ownerId).eq('is_test',isTest).eq('category_key','reading').is('deleted_at',null).gte('occurred_at',start).lt('occurred_at',end).order('id').range(from,to))
+ ]);
+ return legacy.reduce((sum,row)=>sum+(row.measurements.readingMinutes??0),0)+entries.reduce((sum,row)=>sum+Number(row.amount),0);
 }

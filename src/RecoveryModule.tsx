@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
+import './recovery-programmes.css';
 import { ChevronLeft, ChevronRight, HeartPulse, Plus, ShieldAlert, X, type LucideIcon } from "lucide-react";
 import {
   addMetricRecord,
@@ -14,7 +15,7 @@ import {
   type TrackerCategoryRecord,
 } from "./recoveryRepository";
 import type { Tracker } from "./trackerRepository";
-import { LogEmptyState, LogItemCard, LogSection } from "./ui";
+import { DialogLayer, LogEmptyState, LogItemCard, LogSection } from "./ui";
 import {beginRecoveryProgramme,changeRecoveryStage,loadRecoveryHistory,loadRecoveryProgramme,updateRecoveryEnrolment,type RecoveryHistory,type RecoveryProgrammeData} from './recoveryProgrammeRepository';
 import ImportedSleepPanel from './ImportedSleepPanel';
 
@@ -45,12 +46,12 @@ function Recorder({
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false);
   return (
-    <div className="sheet-shade" onMouseDown={close}>
+    <DialogLayer title={`${record ? 'Correct' : 'Log'} ${tracker.name}`} close={close} dismissOnBackdrop busy={busy}>
       <section
         className="metric-recorder"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <button className="sheet-close" onClick={close} aria-label="Close">
+        <button className="sheet-close" onClick={close} aria-label="Close recovery logger" disabled={busy}>
           <X />
         </button>
         <p className="eyebrow">{record ? "EDIT" : "LOG"}</p>
@@ -64,6 +65,7 @@ function Recorder({
             {(["complete", "failed", "skipped"] as const).map((item) => (
               <button
                 className={status === item ? "active" : ""}
+                aria-pressed={status === item}
                 onClick={() => setStatus(item)}
                 key={item}
               >
@@ -108,7 +110,7 @@ function Recorder({
             onChange={(event) => setNote(event.target.value)}
           />
         </label>
-        {error && <p className="goal-error">{error}</p>}
+        {error && <p className="goal-error" role="alert">{error}</p>}
         <button
           className="save-record"
           disabled={
@@ -136,7 +138,7 @@ function Recorder({
           {busy ? "Saving…" : record ? "Save changes" : "Log"}
         </button>
       </section>
-    </div>
+    </DialogLayer>
   );
 }
 
@@ -254,21 +256,22 @@ export default function RecoveryModule(props: {
   initialEntryId?: string;
   manage: () => void;
 }) {
+  const tabId=useId();
   const [view,setView]=useState<'programme'|'items'>(props.initialEntryId?'items':'programme');
   useEffect(()=>{if(props.initialEntryId)setView('items')},[props.initialEntryId]);
   return (
     <>
-      <div className="page-wrap recovery-switch" role="tablist" aria-label="Recovery sections">
-        <button role="tab" aria-selected={view==='programme'} className={view==='programme'?'active':''} onClick={()=>setView('programme')}>Programmes</button>
-        <button role="tab" aria-selected={view==='items'} className={view==='items'?'active':''} onClick={()=>setView('items')}>Supplements & items</button>
+      <div className="page-wrap recovery-switch" role="tablist" aria-label="Recovery sections" onKeyDown={event=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(event.key))return;event.preventDefault();const next=event.key==='Home'?'programme':event.key==='End'?'items':view==='programme'?'items':'programme';setView(next);document.getElementById(`${tabId}-${next}-tab`)?.focus();}}>
+        <button role="tab" id={`${tabId}-programme-tab`} aria-controls={`${tabId}-programme-panel`} tabIndex={view==='programme'?0:-1} aria-selected={view==='programme'} className={view==='programme'?'active':''} onClick={()=>setView('programme')}>Programmes</button>
+        <button role="tab" id={`${tabId}-items-tab`} aria-controls={`${tabId}-items-panel`} tabIndex={view==='items'?0:-1} aria-selected={view==='items'} className={view==='items'?'active':''} onClick={()=>setView('items')}>Supplements & items</button>
       </div>
-      {view==='programme'?<><RecoveryProgrammePanel/><div className="page-wrap"><ImportedSleepPanel/></div></>:<TrackerCategoryModule
+      <div role="tabpanel" id={`${tabId}-${view}-panel`} aria-labelledby={`${tabId}-${view}-tab`}>{view==='programme'?<><RecoveryProgrammePanel/><div className="page-wrap"><ImportedSleepPanel/></div></>:<TrackerCategoryModule
         {...props}
         module="medication"
         label="Supplements & Recovery"
         emptyDetail="Add a supplement, medication or recovery item under + Add & Manage."
         Icon={HeartPulse}
-      />}
+      />}</div>
     </>
   );
 }
@@ -277,8 +280,8 @@ function RecoveryProgrammePanel(){
   const[data,setData]=useState<RecoveryProgrammeData>(),[history,setHistory]=useState<RecoveryHistory>({sessions:[],sides:[]}),[stageId,setStageId]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[editingDetails,setEditingDetails]=useState(false),[programmeNotes,setProgrammeNotes]=useState(''),[prescribedBy,setPrescribedBy]=useState('self'),[professionalName,setProfessionalName]=useState('');
   const refresh=async()=>{try{const next=await loadRecoveryProgramme();setData(next);setStageId(next.enrolment?.current_stage_id??next.stages.find(stage=>stage.implemented)?.id??'');setProgrammeNotes(next.enrolment?.notes??'');if(next.enrolment)setHistory(await loadRecoveryHistory(next.enrolment.id));setError('')}catch(reason){setError(reason instanceof Error?reason.message:'Unable to load Recovery programmes')}};
   useEffect(()=>{refresh()},[]);
-  if(error)return <div className="page-wrap"><p className="goal-error">{error}</p></div>;
-  if(!data)return <div className="page-wrap tracker-loading">Loading Recovery…</div>;
+  if(error)return <div className="page-wrap"><p className="goal-error" role="alert">{error}</p></div>;
+  if(!data)return <div className="page-wrap tracker-loading" role="status">Loading Recovery…</div>;
   const stage=data.stages.find(item=>item.id===stageId)??data.stages[0],available=data.exercises[stage.id]??[],currentIndex=data.stages.findIndex(item=>item.id===stage.id),activeStage=data.stages.find(item=>item.id===data.enrolment?.current_stage_id);
   const move=async(direction:-1|1)=>{if(!data.enrolment)return;const next=data.stages[currentIndex+direction];if(!next?.implemented)return;setBusy(true);try{await changeRecoveryStage(data.enrolment,next.id);await refresh()}catch(reason){setError(reason instanceof Error?reason.message:'Unable to change stage')}finally{setBusy(false)}};
   return <div className="page-wrap recovery-programme">
