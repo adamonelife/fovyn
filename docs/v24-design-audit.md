@@ -1,8 +1,8 @@
 # Fovyn V2.4 — Phase A audit and approval proposal
 
-**Date:** 4 December 2026 (Asia/Makassar) · **Status:** awaiting visual-direction approval.  
+**Date:** 4 December 2026 (Asia/Makassar) · **Status:** branding revision complete; awaiting revised visual-direction approval.  
 **Baseline:** V2.3 production `ce21f0de9282ac710de8d15bfd5d1e377f8d308c`; Development register `ab2c929`.  
-**Visual proposal:** [six mobile screen compositions, populated/empty states and configurable navigation prototype](v24-screen-proposals.html). Data is illustrative only; the prototype never communicates with Fovyn or any provider.
+**Visual proposal:** [brand identity sheet, six principal mobile screens, sign-in, native startup and desktop navigation examples](v24-screen-proposals.html). Data is illustrative only; the prototype never communicates with Fovyn or any provider.
 
 ## 1. Evidence and audit
 
@@ -27,19 +27,21 @@ Five parallel specialists inspected navigation, frontend performance, backend re
 
 ## 2. Approval design system
 
-Retain Fovyn's organic brand mark and recognisable lime accent. Adopt a restrained charcoal interface with green undertones and neutral readable text; no rebrand, decorative gradients or background blur in the active app. The existing user-visible forest/archive presentation and associated assets remain preserved but inactive.
+Retain Fovyn's **approved organic growing-F, current Georgia wordmark treatment, Manrope interface and tagline Grow More Good Days.** The first mockup was too generic. Revised direction is anchored to the locked Fovyn identity in `docs/forest-v1-reference/README.md`, the tagline amendment, the Forest master specification and current application source. No re-created mark, invented wordmark, rebrand or decorative gradients in the functional app. The only gradient is the one in the approved mark itself. Warm stone is retained for authentication, mark contrast and selective neutral accents; deep forest links the active navigation and selected states to the mark; charcoal remains the functional canvas. Forest/archive and Canopy remain preserved but inactive.
 
 | Token | Proposal |
 | --- | --- |
-| Canvas | `#15191A` |
-| Surface / card | `#202627` |
-| Raised surface | `#2A3232` |
-| Separator | `#35403F` (decorative only; interactive borders must pass contrast checks) |
-| Primary text | `#F3F5EF` |
+| Canvas | `#17191B` (existing manifest colour) |
+| Surface / card | `#202625` (supporting proposed token) |
+| Raised surface | `#293630` (supporting proposed token) |
+| Separator | `#3B4741` (decorative only; interactive borders must pass contrast checks) |
+| Primary text / warm stone | `#F4F2ED` (existing `--stone`) |
 | Secondary text | `#A8B6B0` |
-| Primary accent | `#B9D85D`; on-accent text `#172016` |
+| Forest and deep forest | `#173F34`, `#0D3028` (existing `--green`, `--deep`) |
+| Moss | `#486A44` (existing Android theme accent, secondary support) |
+| Primary accent | `#B6D64B` (existing `--lime`); on-accent text `#173F34` |
 | Error | `#F1A7A2`, with understandable text not colour alone |
-| Typography | Existing Manrope/system fallback; 24–26px mobile page title, 16–18px section, 14–16px body, 12–13px secondary labels, tabular metrics 24–30px. 11px nav labels only alongside clear icons. |
+| Typography | Existing Georgia serif wordmark for brand lockups only, Manrope/system fallback for interface; 24–26px mobile page title, 16–18px section, 14–16px body, 12–13px secondary labels, tabular metrics 24–30px. 11px nav labels only alongside clear icons. |
 | Spacing | 4/8/12/16/24px; page gutter 16px, row gaps 8px, section spacing 16px. |
 | Corners | 10px control, 12–14px card, 16px sheet; simple solid surfaces/borders, no gratuitous shadows. |
 | Control sizes | 44px minimum actionable size, prefer 48px; rows around 56–64px with accommodating height for large text. |
@@ -48,7 +50,7 @@ Retain Fovyn's organic brand mark and recognisable lime accent. Adopt a restrain
 | Charts / progress | Compact axes and tabular numeric labels, non-colour-only statuses; exact values, honest unavailable states, accessible chart points. Goal overachievement retained, ARIA value bounded or descriptive. |
 | Loading / errors | Reserve final geometry, show concise status, retry on failure, keep manual fallback; don't show placeholder zeros for unknown health data. |
 
-Calculated sample contrast ratios (design tokens only, not a full implemented accessibility assessment): primary/canvas 16.12:1, secondary/surface 7.30:1, secondary/raised 6.24:1, accent/canvas 11.00:1, ink/accent 10.40:1. Real rendered controls, links, charts, disabled states and focus rings still need testing.
+Calculated sample contrast ratios for the revised palette are documented in the [brand audit](v24-brand-audit.md). Real rendered controls, links, charts, disabled states and focus rings still need testing.
 
 Build on `src/ui.tsx`, `ui.css` and `shared-ui.css` rather than a parallel UI kit. Standardize legacy sheets progressively, preserving their submit/undo and authoritative record contracts. Increase text and target sizes rather than shrinking them to gain density. Reduce empty card padding and duplicated chrome.
 
@@ -113,4 +115,4 @@ One coordinated implementation on Development; specialist ownership boundaries: 
 
 Acceptance gates: full regression suite incl V2.3 data propagation and RLS; data fingerprints/counts for affected authoritative tables; 360×780, 393×852, 412×915 plus landscape/desktop, 200% text, focus, labels/roles, keyboard/save visibility, no overflow, reduced motion; native Back, cold/warm login/restore, camera return, permission/error/empty states, real device only where actually verified. Check all modules and exact workout/PB, nutrition, reading, cycling, goal calculations. Existing live sign-in is visible, but no authenticated fixture exists locally; user device acceptance remains separate. V2.4 release must report measured before/after and any blockers instead of declaring untested behaviour correct.
 
-**Approval checkpoint:** approve charcoal/lime palette, compact hierarchy, five-position configurable navigation, and consolidated Log action shown in the prototype. Broad visual implementation and rollout remain stopped until that approval.
+**Approval checkpoint:** approve the revised established Fovyn identity, warm-stone authentication, charcoal/forest/lime functional palette, compact hierarchy, five-position configurable navigation, and consolidated Log action shown in the prototype. Broad visual implementation and rollout remain stopped until that approval.
