@@ -1,6 +1,7 @@
 import { goalOwner, type UnitRow } from "./goalsRepository";
 import { loadTrackers, type Tracker } from "./trackerRepository";
 import { supabase } from "./supabase";
+import {notifyActivityChange} from './activityInvalidation';
 
 export type TrackerCategoryRecord = {
   id: string;
@@ -89,4 +90,5 @@ export async function correctTrackerCategoryRecord(
     .select("id")
     .single();
   fail("Update entry", result.error);
+  notifyActivityChange('tracking_records');
 }

@@ -1033,17 +1033,17 @@ function MoneyContent({
     [addingFirstAccount, setAddingFirstAccount] = useState(false),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
-  const load = async () => {
+  const load = async (openInitial=false) => {
     setLoading(true);
     setError("");
     try {
       const next = await loadMoney();
       setData(next);
-      if (initialEntryId)
+      if (openInitial && initialEntryId)
         setEditing(
           next.transactions.find((item) => item.id === initialEntryId),
         );
-      else if (query) {
+      else if (openInitial && query) {
         const expected = next.recurring.find(
           (item) =>
             item.status === "active" &&
@@ -1060,8 +1060,8 @@ function MoneyContent({
     }
   };
   useEffect(() => {
-    load();
-  }, []);
+    void load(true);
+  }, [initialEntryId,query]);
   const convertedTotal = (
     entries: { amount: number; currency: string }[],
   ): number | null => {
@@ -1329,7 +1329,7 @@ function MoneyContent({
                   label={`Delete ${transaction.title || formatDisplayLabel(transaction.transaction_type)}`}
                   onClick={() =>
                     confirm("Delete this transaction?") &&
-                    removeMoney(transaction.id).then(load)
+                    removeMoney(transaction.id).then(()=>load())
                   }
                 >
                   <Trash2 />

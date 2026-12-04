@@ -22,7 +22,7 @@ Release gates: merge isolated work into Development; run tests/build; review add
 | V2.0 | Reference food, book and exercise catalogues; unified nutrition diary; extended nutrition migration | Deployed |
 | V2.1 | Personal Bests, e1RM and variation-specific strength progression | Deployed |
 | V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | V2.2.3 signed read-only Samsung candidate published after lease diagnostic; physical acceptance remains outstanding |
-| V2.3 | Single-source-of-truth integration | Paused until Android launch and read-only health workflow are usable; not started |
+| V2.3 | Single-source-of-truth integration | Authorised 4 December 2026; architecture audit and specialist workstreams active |
 | V2.4 | UI/UX, navigation and performance overhaul | Agreed following milestone; not started |
 
 ### V2.2 — release evidence and remaining device gate
@@ -63,17 +63,29 @@ Release gates: merge isolated work into Development; run tests/build; review add
 
 Unify cross-module data contracts and derived summaries so each real activity or record has one authoritative source, stable identity and explicit provenance. Review Training, Weekly, Health Connect, Nutrition, Recovery, Goals, Reading, Finance and personal activity relationships; ensure summaries reference canonical records rather than creating competing copies. Preserve manual corrections, measured versus estimated values, existing IDs, historical snapshots and user-scoped/Test Mode isolation. Audit duplicate/overlap cases and define acceptance tests before any implementation. Use additive changes only when necessary; do not redesign presentation in this milestone.
 
-Entry gate: V2.2 is published and remaining real-device requirements are documented. This roadmap entry is planning only; V2.3 implementation has not begun.
+Entry gate: V2.2.4 manual sync confirmed working by Adam; background/device verification remains separately outstanding. V2.3 is explicitly authorised. No Android ingestion, writer activation, calorie calculations or manual override changes within this milestone. Workstreams use Development and synthetic fixtures first, with shared production schema changes restricted to reviewed additive migrations.
+
+Permanent principle: **The more capable Fovyn becomes, the less effort it should require from the user.** Enter once. Use everywhere. Authoritative module records remain canonical; Weekly, Log and Goals derive progress from those records. Avoid duplicate trackers, infer no unrecorded activity, preserve all history, and keep stable per-user source identity and timezone.
 
 ### V2.4 — UI/UX, navigation and performance overhaul (agreed)
 
 Following the V2.3 canonical-data foundation, review the full mobile-first experience: information architecture, navigation, daily/weekly flows, quick logging, consistent controls, accessible layouts, loading/offline/error states and performance. Preserve the proven Training logger and working module capabilities. Verify Samsung-sized viewports and actual device behaviour, and use measured performance baselines before introducing architectural changes. This is a planned milestone, not started.
 
-### Subsequent non-AI milestones (backlog; sequence and version numbers to confirm)
+### Subsequent milestones (agreed; not started)
 
-- Unified Android device acceptance, controlled single-writer health trial, and explicitly approved companion transition; keep the companion available until accepted.
-- Nutrition provider reliability and Indonesian coverage (FatSecret only if acceptable terms, costs, access and snapshot-retention permissions are approved); improve existing provider and manual fallbacks independently.
-- Cross-module reporting, goals and historical accuracy enhancements on the V2.3 canonical integration.
-- Reliability and release hardening: authenticated real-device QA, accessibility, offline/persistence, data preservation, backup/recovery and security regression checks.
+| Milestone | Scope |
+| --- | --- |
+| V2.5 | Universal Quick Capture |
+| V2.6 | Calendar and planning |
+| V2.7 | Recovery and health insights |
+| V2.8 | Finance improvements |
+| V2.9 | Long-term goals and personal projects |
+| V2.10 | Social activities |
+| V2.11 | iOS and Apple HealthKit |
+| V2.12 | Multi-user readiness |
+| V2.13 | Friends, groups and shared challenges |
+| V2.14 | Personal and group Canopy |
+| V2.15 | Invite-only beta |
+| V3.0 | Public-launch readiness and optional paid AI |
 
-Paid AI remains disabled and outside these non-AI milestones until separately approved. Archived Forest/Trees remains reversible and historical records remain protected. No V2.3 or later implementation is authorised by this roadmap update alone.
+Cross-cutting gates: Samsung background acceptance and companion retirement require separate evidence/approval; Indonesian nutrition providers require approved terms/costs; preserve accessibility, data isolation and recovery. Paid AI remains disabled until separately approved. Archived Forest/Trees and Canopy stay reversible and inactive until their approved roadmap stages. V2.4 and later implementation remain out of scope for V2.3.

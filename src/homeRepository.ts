@@ -1,5 +1,5 @@
 import {supabase} from './supabase';
-import {goalOwner} from './goalsRepository';
+import {goalOwner,loadGoalPeriodSummaries,type GoalRow,type RuleRow} from './goalsRepository';
 import{dateWeekday,fovynDateKey,fovynDateRange,shiftDateKey}from'./fovynDate';
 import{loadRoutines,type Routine}from'./routinesRepository';
 import{forestEnvironment,forestHealth,forestSpecies,nurseryProgress}from'./forestGoalState';
@@ -7,7 +7,7 @@ import{forestEnvironment,forestHealth,forestSpecies,nurseryProgress}from'./fores
 const fail=(label:string,error:{message:string}|null)=>{if(error)throw new Error(`${label}: ${error.message}`)};
 export type HomeHabit={id:string;name:string;tracking_type?:'check'|'count'|'duration';target_value?:number;unit?:string|null;status:'complete'|'failed'|'skipped'|null;frequency_type:'daily'|'specific_days'|'times_per_week'|null;days_of_week:number[]};
 export type HomeTracker={id:string;name:string;module:string;icon_key:string;daypart:'morning'|'day'|'evening'|null;specific_time:string|null;recorded:boolean};
-export type HomeGoal={id:string;title:string;status:'active'|'dormant'|'completed'|'ended'|'archived';presentation_priority:'primary'|'secondary';area_key:string;created_at:string;starts_on:string|null;tree_stage:number;tree_species:string;tree_asset_key:string;forest_environment:string;growth_consistency:number;health_state:string;contribution_count:number;eligible_days:number;nursery_label:string;nursery_next:string;nursery_progress:number};
+export type HomeGoal={id:string;title:string;status:'active'|'dormant'|'completed'|'ended'|'archived';presentation_priority:'primary'|'secondary';area_key:string;created_at:string;starts_on:string|null;tree_stage:number;tree_species:string;tree_asset_key:string;forest_environment:string;growth_consistency:number;health_state:string;contribution_count:number;eligible_days:number;nursery_label:string;nursery_next:string;nursery_progress:number;periodProgress?:{actual:number;percent:number;hasData:boolean;unit:string;period:string;sourceLabel:string}};
 export type HomeClearing={id:string;name:string;intention:string|null;starts_at:string;ends_at:string;focusedGoals:string[];focusedGoalIds:string[]};
 export type HomeMoneyExpected={id:string;name:string;transaction_type:'income'|'expense';amount:number;currency:string;next_expected_date:string};
 export type HomeData={profile:{first_name:string|null;display_name:string|null;current_climate:string;onboarding_completed_at:string|null;timezone:string};habits:HomeHabit[];trackers:HomeTracker[];routines:Routine[];moneyExpected:HomeMoneyExpected[];goals:HomeGoal[];recentCount:number;configuredCount:number;unresolvedRoundupDate:string|null;unresolvedHabits:HomeHabit[];currentClearing:HomeClearing|null;clearingReviewPending:{id:string;name:string}|null};
@@ -20,12 +20,12 @@ export function expectedToday(habit:HomeHabit,date?:string|Date){
 }
 
 export async function loadHome():Promise<HomeData>{
-  const user=await goalOwner(),profile=await supabase.from('profiles').select('first_name,display_name,current_climate,onboarding_completed_at,timezone').eq('id',user.id).single();
+  const user=await goalOwner(),profile=await supabase.from('profiles').select('first_name,display_name,current_climate,onboarding_completed_at,timezone,week_starts_on').eq('id',user.id).single();
   fail('Home profile',profile.error);if(!profile.data)throw new Error('Home profile was not found.');
   const day=fovynDateKey(profile.data.timezone||'UTC'),yesterday=shiftDateKey(day,-1),since=new Date(Date.now()-86400000).toISOString();
   fail('Synchronise Current Clearing',(await supabase.rpc('sync_current_clearing')).error);
   const[goals,habits,trackers,moneyExpected,recent,configured,yesterdayRecords,yesterdayRoundup,currentClearing,clearingReview]=await Promise.all([
-    supabase.from('goals').select('id,title,status,presentation_priority,area_key,created_at,starts_on,forest_stage').eq('owner_id',user.id).order('created_at'),
+    supabase.from('goals').select('id,title,status,presentation_priority,area_key,created_at,starts_on,ends_on,forest_stage,progress_metric,progress_category_key,progress_currency').eq('owner_id',user.id).order('created_at'),
     supabase.from('habits').select('id,name,tracking_type,target_value,unit').eq('owner_id',user.id).eq('active',true).is('archived_at',null).lte('start_date',day).or(`ends_on.is.null,ends_on.gte.${yesterday}`),
     supabase.from('trackers').select('id,name,module,icon_key').eq('owner_id',user.id).eq('status','active').neq('module','routines'),
     supabase.from('money_recurring_items').select('id,name,transaction_type,amount,currency,next_expected_date').eq('owner_id',user.id).eq('status','active').lte('next_expected_date',day).order('next_expected_date'),
@@ -47,7 +47,7 @@ export async function loadHome():Promise<HomeData>{
   const goalIds=(goals.data??[]).map(x=>x.id);
   const[goalContributions,goalRules,dormancy,forestOverrides,goalEvaluations]=goalIds.length?await Promise.all([
     supabase.from('goal_contributions').select('goal_id,record_id,created_at').in('goal_id',goalIds),
-    supabase.from('goal_rules').select('goal_id,target_min,period,effective_from,effective_to').in('goal_id',goalIds).or(`effective_to.is.null,effective_to.gte.${day}`),
+    supabase.from('goal_rules').select('*').in('goal_id',goalIds).or(`effective_to.is.null,effective_to.gte.${day}`),
     supabase.from('goal_dormancy_periods').select('goal_id,dormant_from,awakened_at').in('goal_id',goalIds),
     supabase.from('forest_test_overrides').select('goal_id,area_key,tree_stage,eligible_days,growth_consistency,health_state,lifecycle_state,presentation_priority').in('goal_id',goalIds),
     supabase.from('goal_evaluation_periods').select('goal_id,status').in('goal_id',goalIds),
@@ -57,6 +57,9 @@ export async function loadHome():Promise<HomeData>{
   const recordById=new Map((goalRecords.data??[]).map(row=>[row.id,row])),dayMs=86400000;
   const forestGoals=(goals.data??[]).map(goal=>{const start=goal.starts_on??goal.created_at.slice(0,10),elapsed=Math.max(1,Math.floor((new Date(`${day}T12:00:00Z`).getTime()-new Date(`${start}T12:00:00Z`).getTime())/dayMs)+1),periods=(dormancy.data??[]).filter(row=>row.goal_id===goal.id),dormantDays=periods.reduce((sum,row)=>{const from=row.dormant_from.slice(0,10),to=(row.awakened_at??`${day}T23:59:59Z`).slice(0,10),a=Math.max(new Date(`${start}T12:00:00Z`).getTime(),new Date(`${from}T12:00:00Z`).getTime()),b=Math.min(new Date(`${day}T12:00:00Z`).getTime(),new Date(`${to}T12:00:00Z`).getTime());return sum+Math.max(0,Math.floor((b-a)/dayMs)+1)},0),eligibleDays=Math.max(0,elapsed-dormantDays),contributions=(goalContributions.data??[]).filter(row=>row.goal_id===goal.id).map(row=>recordById.get(row.record_id)).filter(Boolean),rule=(goalRules.data??[]).find(row=>row.goal_id===goal.id),target=Math.max(1,Number(rule?.target_min??1)),periodDays=rule?.period==='week'?7:rule?.period==='month'?30:rule?.period==='year'?365:1,expected=target*Math.max(1,eligibleDays/periodDays),actual=contributions.reduce((sum,row)=>sum+Number(row?.value??1),0),evaluations=(goalEvaluations.data??[]).filter(row=>row.goal_id===goal.id&&row.status!=='open'),growthConsistency=evaluations.length?100*evaluations.filter(row=>row.status==='success').length/evaluations.length:Math.min(100,actual/expected*100),facts={contributionCount:contributions.length,eligibleDays,growthConsistency},stage=Number(goal.forest_stage??1),nursery=nurseryProgress(facts);return{...goal,tree_stage:stage,tree_species:forestSpecies(stage),tree_asset_key:`forest.tree.stage${String(stage).padStart(2,'0')}`,forest_environment:forestEnvironment(goal.status,stage,goal.area_key),growth_consistency:growthConsistency,health_state:forestHealth(growthConsistency,goal.status),contribution_count:contributions.length,eligible_days:eligibleDays,nursery_label:nursery.label,nursery_next:nursery.next,nursery_progress:nursery.progress} as HomeGoal});
   for(const goal of forestGoals){const override=(forestOverrides.data??[]).find(row=>row.goal_id===goal.id);if(!override){goal.health_state=forestHealth(goal.growth_consistency,goal.status,goal.eligible_days);continue}const stage=Number(override.tree_stage??goal.tree_stage),status=override.lifecycle_state==='dormant'?'dormant':override.lifecycle_state==='completed'?'completed':'active';goal.tree_stage=stage;goal.tree_species=forestSpecies(stage);goal.tree_asset_key=`forest.tree.stage${String(stage).padStart(2,'0')}`;goal.status=status;goal.area_key=override.area_key??goal.area_key;goal.presentation_priority=override.presentation_priority??goal.presentation_priority;goal.eligible_days=Number(override.eligible_days??goal.eligible_days);goal.growth_consistency=Number(override.growth_consistency??goal.growth_consistency);goal.health_state=override.health_state?override.health_state.replaceAll('_',' ').replace(/\b\w/g,(letter:string)=>letter.toUpperCase()):forestHealth(goal.growth_consistency,status,goal.eligible_days);goal.forest_environment=forestEnvironment(status,stage,goal.area_key)}
+  const primary=(goals.data??[]).filter(g=>g.status==='active'&&g.presentation_priority==='primary').map(goal=>({...goal,rule:(goalRules.data??[]).find(r=>r.goal_id===goal.id&&r.effective_to===null)??null}) as GoalRow&{rule:RuleRow|null});
+  const periods=await loadGoalPeriodSummaries(user.id,primary,profile.data.timezone||'UTC',Number(profile.data.week_starts_on??1));
+  for(const g of forestGoals)g.periodProgress=periods.get(g.id);
   const ids=(habits.data??[]).map(x=>x.id);
   const[schedules,entries]=ids.length?await Promise.all([
     supabase.from('habit_schedules').select('id,habit_id,frequency_type,days_of_week,effective_from,effective_to').in('habit_id',ids).lte('effective_from',day).or(`effective_to.is.null,effective_to.gte.${yesterday}`),

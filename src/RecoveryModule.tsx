@@ -16,6 +16,7 @@ import {
 import type { Tracker } from "./trackerRepository";
 import { LogEmptyState, LogItemCard, LogSection } from "./ui";
 import {beginRecoveryProgramme,changeRecoveryStage,loadRecoveryHistory,loadRecoveryProgramme,updateRecoveryEnrolment,type RecoveryHistory,type RecoveryProgrammeData} from './recoveryProgrammeRepository';
+import ImportedSleepPanel from './ImportedSleepPanel';
 
 const localNow = () => {
   const now = new Date(Date.now() - new Date().getTimezoneOffset() * 60000);
@@ -165,10 +166,10 @@ export function TrackerCategoryModule({
     [editing,setEditing]=useState<TrackerCategoryRecord>(),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
-  const load = async () => {
+  const load = async (openInitial=false) => {
     setLoading(true);
     try {
-      const next=await loadTrackerCategory(module, label);setData(next);if(initialEntryId){const record=next.records.find(item=>item.id===initialEntryId),tracker=record&&next.trackers.find(item=>item.id===record.tracker_id);if(record&&tracker){setSelected(tracker);setEditing(record)}}
+      const next=await loadTrackerCategory(module, label);setData(next);if(openInitial&&initialEntryId){const record=next.records.find(item=>item.id===initialEntryId),tracker=record&&next.trackers.find(item=>item.id===record.tracker_id);if(record&&tracker){setSelected(tracker);setEditing(record)}}
       setError("");
     } catch (reason) {
       setError(
@@ -179,8 +180,8 @@ export function TrackerCategoryModule({
     }
   };
   useEffect(() => {
-    load();
-  }, []);
+    void load(true);
+  }, [initialEntryId,module]);
   const visible = useMemo(
     () =>
       data.trackers.filter((tracker) =>
@@ -253,14 +254,15 @@ export default function RecoveryModule(props: {
   initialEntryId?: string;
   manage: () => void;
 }) {
-  const [view,setView]=useState<'programme'|'items'>('programme');
+  const [view,setView]=useState<'programme'|'items'>(props.initialEntryId?'items':'programme');
+  useEffect(()=>{if(props.initialEntryId)setView('items')},[props.initialEntryId]);
   return (
     <>
       <div className="page-wrap recovery-switch" role="tablist" aria-label="Recovery sections">
         <button role="tab" aria-selected={view==='programme'} className={view==='programme'?'active':''} onClick={()=>setView('programme')}>Programmes</button>
         <button role="tab" aria-selected={view==='items'} className={view==='items'?'active':''} onClick={()=>setView('items')}>Supplements & items</button>
       </div>
-      {view==='programme'?<RecoveryProgrammePanel/>:<TrackerCategoryModule
+      {view==='programme'?<><RecoveryProgrammePanel/><div className="page-wrap"><ImportedSleepPanel/></div></>:<TrackerCategoryModule
         {...props}
         module="medication"
         label="Supplements & Recovery"

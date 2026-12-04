@@ -692,12 +692,12 @@ export default function NutritionModule({
     [photoOpen,setPhotoOpen]=useState(false),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true);
-  const load = async () => {
+  const load = async (openInitial=false) => {
     setLoading(true);
     try {
       const next = await loadNutrition();
       setData(next);
-      if (initialEntryId)
+      if (openInitial && initialEntryId)
         setEditing(next.entries.find((entry) => entry.id === initialEntryId));
     } catch (reason) {
       setError(
@@ -708,8 +708,8 @@ export default function NutritionModule({
     }
   };
   useEffect(() => {
-    load();
-  }, []);
+    void load(true);
+  }, [initialEntryId]);
   const repeatBusy=useRef(false);
   const repeatYesterdayBreakfast=async()=>{
     if(repeatBusy.current)return;
@@ -819,7 +819,7 @@ export default function NutritionModule({
               remove={(entry) =>
                 confirm(
                   "Remove this Nutrition entry from History and Goal progress?",
-                ) && removeEntry(entry.id).then(load)
+                ) && removeEntry(entry.id).then(()=>load())
               }
               key={meal}
             />
@@ -848,7 +848,7 @@ export default function NutritionModule({
                 onClick={() =>
                   confirm(
                     "Remove this Nutrition entry from History and Goal progress?",
-                  ) && removeEntry(entry.id).then(load)
+                  ) && removeEntry(entry.id).then(()=>load())
                 }
               >
                 <Trash2 />
@@ -880,14 +880,14 @@ export default function NutritionModule({
                     <h3>{item.name}</h3>
                     <p>{macroLine(item)}{item.basis_amount&&item.basis_unit?` · per ${item.basis_amount} ${item.basis_unit}`:""}</p>
                   </div>
-                  {data.catalogueAvailable!==false&&<button aria-label={item.favourite?"Unfavourite":"Favourite"} onClick={()=>{const {id,...input}=item;saveItem({...input,favourite:!item.favourite},id).then(load).catch(e=>setError(e.message));}}><Star size={18} fill={item.favourite?"currentColor":"none"}/></button>}
+                  {data.catalogueAvailable!==false&&<button aria-label={item.favourite?"Unfavourite":"Favourite"} onClick={()=>{const {id,...input}=item;saveItem({...input,favourite:!item.favourite},id).then(()=>load()).catch(e=>setError(e.message));}}><Star size={18} fill={item.favourite?"currentColor":"none"}/></button>}
                   <button onClick={() => data.catalogueAvailable===false?setEditingItem(item):item.recipe_components?.length?setFoodDiscovery({recipe:true,recipeItem:item}):item.kind==="food"?setFoodDiscovery({food:fromPersonal(item)}):setEditingItem(item)}>Edit</button>
                   <button
                     onClick={() =>setFoodDiscovery({food:fromPersonal(item)})}
                   >
                     Log
                   </button>
-                  <button onClick={() => archiveItem(item.id).then(load)}>
+                  <button onClick={() => archiveItem(item.id).then(()=>load())}>
                     <Archive />
                   </button>
                 </article>

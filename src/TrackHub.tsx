@@ -15,6 +15,9 @@ import SocialModule from "./SocialModule";
 import TrackModule from "./TrackModule";
 import WorkoutModule from "./WorkoutModule";
 import LogShell, { type LogView } from "./LogShell";
+import TrainingHistorySheet from './TrainingHistorySheet';
+import type {HistoryItem} from './historyRepository';
+import type {Tracker} from './trackerRepository';
 export type LogEditTarget = { view: LogView; id: string; date: string };
 
 export default function TrackHub({
@@ -26,6 +29,9 @@ export default function TrackHub({
   initialQuery = "",
   initialHabitId,
   onMakeGoal,
+  openReading,
+  openWeekly,
+  initialTrainingId,
 }: {
   onFirstSetupComplete?: () => Promise<void> | void;
   initialView?: LogView;
@@ -35,11 +41,19 @@ export default function TrackHub({
   initialQuery?: string;
   initialHabitId?: string;
   onMakeGoal?: (trackerId: string) => void;
+  ownerId?:string;
+  isTest?:boolean;
+  openReading?:(entryId?:string,date?:string)=>void;
+  openWeekly?:(entryId?:string,date?:string)=>void;
+  initialTrainingId?:string;
 } = {}) {
   const [view, setView] = useState<LogView>(
     onFirstSetupComplete ? "manage" : (editTarget?.view ?? initialView),
   );
   const [workout, setWorkout] = useState(openTrainingSignal>0);
+  const [trainingRecord,setTrainingRecord]=useState<string|undefined>(initialTrainingId);
+  useEffect(()=>{if(initialTrainingId)setTrainingRecord(initialTrainingId)},[initialTrainingId]);
+  const [historyTarget,setHistoryTarget]=useState<LogEditTarget>();
   useEffect(()=>{if(openTrainingSignal>0)setWorkout(true)},[openTrainingSignal]);
   const [query, setQuery] = useState(initialQuery);
   useEffect(() => {
@@ -48,14 +62,30 @@ export default function TrackHub({
       setQuery("");
     }
   }, [quickLogSignal]);
-  const editId = editTarget?.view === view ? editTarget.id : undefined;
+  const currentTarget=historyTarget??editTarget;
+  const editId = currentTarget?.view === view ? currentTarget.id : undefined;
+  function openHistory(item:HistoryItem){
+    const date=item.dateKey??item.occurredAt.slice(0,10);
+    if(item.kind==='training'){setTrainingRecord(item.id);return;}
+    if(item.kind==='reading'){openReading?.(item.source==='weekly_activity_entries'?item.id:undefined,date);return;}
+    if(item.kind==='weekly'){openWeekly?.(item.id,date);return;}
+    if(item.kind==='health'){if(item.source==='health_sleep_sessions'){setHistoryTarget({view:'sleep',id:item.id,date});setView('sleep');setQuery('')}else openWeekly?.(undefined,date);return;}
+    const next=(item.logView==='medication'?'recovery':item.logView??'metrics') as LogView;
+    setHistoryTarget({view:next,id:item.id,date});setView(next);setQuery('');
+  }
+  function openTrackerSource(tracker:Tracker){
+    if(tracker.name.trim().toLowerCase()==='reading'){openReading?.();return;}
+    if(tracker.module==='training'){setWorkout(true);return;}
+    const next=(tracker.module==='medication'?'recovery':tracker.module) as LogView;
+    setHistoryTarget(undefined);setView(next);setQuery(tracker.name);
+  }
   const content =
     view === "habits" ? (
       <HabitsModule
         query={query}
         initialEntryId={editId}
         initialHabitId={initialHabitId}
-        initialDate={editTarget?.date}
+        initialDate={currentTarget?.date}
       />
     ) : view === "routines" ? (
       <RoutinesModule query={query} />
@@ -110,6 +140,7 @@ export default function TrackHub({
         view={view}
         select={(next) => {
           setView(next);
+          setHistoryTarget(undefined);
           setQuery("");
         }}
         openTraining={() => setWorkout(true)}
@@ -121,9 +152,14 @@ export default function TrackHub({
             manage={() => setView("manage")}
             query={query}
             quickLogSignal={quickLogSignal}
+            openRecord={openHistory}
+            openTrackerSource={openTrackerSource}
+            openReading={openReading}
+            openWeekly={openWeekly}
+            openTraining={()=>setWorkout(true)}
           />
         ) : (
-          content
+          <div key={`${view}:${editId??''}`}>{content}</div>
         )}
       </LogShell>
       {workout && (
@@ -132,6 +168,7 @@ export default function TrackHub({
           onSaved={() => setWorkout(false)}
         />
       )}
+      {trainingRecord&&<TrainingHistorySheet id={trainingRecord} close={()=>setTrainingRecord(undefined)} saved={()=>setTrainingRecord(undefined)}/>}
     </>
   );
 }

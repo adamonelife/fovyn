@@ -91,6 +91,7 @@ import SuperAdminSettings from "./SuperAdminSettings";
 import TrackHub, { type LogEditTarget } from "./TrackHub";
 import type { LogView } from "./LogShell";
 import type { HistoryItem } from "./historyRepository";
+import type { ActivityFact } from "./activityProjection";
 import HomeModule from "./HomeModule";
 import HistoryHub from "./HistoryHub";
 import SearchOverlayLive from "./SearchOverlay";
@@ -1760,6 +1761,11 @@ function App() {
   const [logEditTarget, setLogEditTarget] = useState<LogEditTarget>();
   const [logQuery, setLogQuery] = useState("");
   const [logHabitId, setLogHabitId] = useState("");
+  const [weeklyTarget,setWeeklyTarget]=useState<{id?:string;date?:string}>();
+  const [readingTarget,setReadingTarget]=useState<{id?:string;date?:string}>();
+  const [trainingTarget,setTrainingTarget]=useState<string>();
+  useEffect(()=>{if(trainingTarget)setTrainingTarget(undefined)},[trainingTarget]);
+  useEffect(()=>{if(page!=='Weekly')setWeeklyTarget(undefined);if(page!=='Reading')setReadingTarget(undefined)},[page]);
   const [goalTrackerId, setGoalTrackerId] = useState("");
   const [planGoalId,setPlanGoalId]=useState<string>();
   const [planCreateGoal,setPlanCreateGoal]=useState(false);
@@ -1846,6 +1852,8 @@ function App() {
         ? "all"
         : (module as LogView);
   const openConfiguredLog = (module: string, name: string) => {
+    if(module==='reading'){setReadingTarget(undefined);setPage('Reading');return;}
+    if(module==='weekly'||module==='health'){setWeeklyTarget(undefined);setPage('Weekly');return;}
     setLogEditTarget(undefined);
     setLogHabitId("");
     setOpenTraining(module==='training'?openTraining+1:0);
@@ -1867,8 +1875,11 @@ function App() {
       setPage("Log");
       return;
     }
+    if(item.kind==='training'){setOpenTraining(0);setLogEditTarget(undefined);setLogView('all');setTrainingTarget(item.id);setPage('Log');return;}
+    if(item.kind==='reading'){setReadingTarget({id:item.source==='weekly_activity_entries'?item.id:undefined,date:item.dateKey??item.occurredAt.slice(0,10)});setPage('Reading');return;}
+    if(item.kind==='weekly'||(item.kind==='health'&&item.source!=='health_sleep_sessions')){setWeeklyTarget({id:item.kind==='weekly'?item.id:undefined,date:item.dateKey??item.occurredAt.slice(0,10)});setPage('Weekly');return;}
     const view = (
-      item.logView === "medication" ? "recovery" : (item.logView ?? "all")
+      item.source==='health_sleep_sessions'?'sleep':item.source==='cardio_entries'?'activity':item.logView === "medication" ? "recovery" : (item.logView ?? "all")
     ) as LogEditTarget["view"];
     setLogEditTarget({
       view,
@@ -1876,6 +1887,21 @@ function App() {
       date: item.dateKey ?? item.occurredAt.slice(0, 10),
     });
     setPage("Log");
+  };
+  const openProjectionRecord=(fact:ActivityFact)=>{
+    if(fact.source==='training_sessions'){setOpenTraining(0);setLogEditTarget(undefined);setLogView('all');setTrainingTarget(fact.sourceId);setPage('Log');return;}
+    if(fact.source==='weekly_activity_entries'){if(fact.categoryKey==='reading'){setReadingTarget({id:fact.sourceId,date:fact.dateKey});setPage('Reading')}else{setWeeklyTarget({id:fact.sourceId,date:fact.dateKey});setPage('Weekly')}return;}
+    if(fact.source==='reading_books'){setReadingTarget({date:fact.dateKey});setPage('Reading');return;}
+    if(fact.source==='health_exercise_sessions'||fact.source==='health_daily_summaries'){setWeeklyTarget({date:fact.dateKey});setPage('Weekly');return;}
+    const view=fact.source==='health_sleep_sessions'?'sleep':fact.source==='cardio_entries'?'activity':moduleLogView(fact.module);
+    setOpenTraining(0);setLogEditTarget({view,id:fact.sourceId,date:fact.dateKey});setPage('Log');
+  };
+  const openGoalSource=(module:string,id?:string,date?:string,source?:string)=>{
+    if(source==='training_sessions'&&id){setOpenTraining(0);setLogEditTarget(undefined);setLogView('all');setTrainingTarget(id);setPage('Log');return;}
+    if(module==='reading'){setReadingTarget({id:source==='weekly_activity_entries'?id:undefined,date});setPage('Reading');return;}
+    if(module==='weekly'||(module==='health'&&source!=='health_sleep_sessions')){setWeeklyTarget({id:module==='weekly'?id:undefined,date});setPage('Weekly');return;}
+    if(!id){openConfiguredLog(module,'');return;}
+    setOpenTraining(0);setLogEditTarget({view:module==='health'?'sleep':source==='cardio_entries'?'activity':moduleLogView(module),id,date:date??new Date().toISOString().slice(0,10)});setPage('Log');
   };
   const content =
     page === "Home" ? (
@@ -1897,12 +1923,17 @@ function App() {
       />
     ) : page === "Log" ? (
       <TrackHub
+        ownerId={session.user.id}
+        isTest={dataContext==='test'}
+        openReading={(entryId?:string,date?:string)=>{setReadingTarget({id:entryId,date});setPage('Reading')}}
+        openWeekly={(entryId?:string,date?:string)=>{setWeeklyTarget({id:entryId,date});setPage('Weekly')}}
         key={
           logEditTarget
             ? `${logEditTarget.view}-${logEditTarget.id}`
             : `${logView}-${logQuery}-${logHabitId}`
         }
         initialView={logEditTarget?.view ?? logView}
+        initialTrainingId={trainingTarget}
         editTarget={logEditTarget}
         initialQuery={logQuery}
         initialHabitId={logHabitId || undefined}
@@ -1920,13 +1951,14 @@ function App() {
         initialTrackerId={goalTrackerId}
         onInitialTrackerHandled={() => setGoalTrackerId("")}
         openLog={(module, name) => { setGoalTrackerId(""); openConfiguredLog(module, name); }}
+        openSource={openGoalSource}
       />
     ) : page === "Plan" ? (
       <PersonalPlanModule key={`${session.user.id}:${dataContext}`} ownerId={session.user.id} isTest={dataContext==='test'} openGoal={id=>{setPlanGoalId(id);setPlanCreateGoal(!id);setPage("Goals")}}/>
     ) : page === "Weekly" ? (
-      <WeeklyModule ownerId={session.user.id} isTest={dataContext==='test'} openTraining={()=>{setLogEditTarget(undefined);setLogView('all');setOpenTraining(n=>n+1);setPage('Log')}} openReading={()=>setPage('Reading')}/>
+      <WeeklyModule ownerId={session.user.id} isTest={dataContext==='test'} initialEntryId={weeklyTarget?.id} initialDate={weeklyTarget?.date} openActivity={openProjectionRecord} openTraining={()=>{setLogEditTarget(undefined);setLogView('all');setOpenTraining(n=>n+1);setPage('Log')}} openReading={()=>setPage('Reading')}/>
     ) : page === "Reading" ? (
-      <ReadingModule ownerId={session.user.id} isTest={dataContext==='test'} openWeekly={()=>setPage('Weekly')}/>
+      <ReadingModule ownerId={session.user.id} isTest={dataContext==='test'} initialEntryId={readingTarget?.id} initialDate={readingTarget?.date} openWeekly={()=>setPage('Weekly')}/>
     ) : page === "History" ? (
       <HistoryHub openLog={openHistoryRecord} />
     ) : page === "Account" ? (

@@ -1,6 +1,7 @@
 import { goalOwner } from "./goalsRepository";
 import { supabase } from "./supabase";
 import { isCurrencyCode } from "./currencies";
+import {notifyActivityChange} from './activityInvalidation';
 const fail = (e: { message: string } | null, message: string) => {
   if (!e) return;
   console.error(message, e);
@@ -482,6 +483,7 @@ export async function saveMoney(input: MoneyTransactionInput, id?: string) {
   }
   if (!transactionId)
     throw new Error("We couldn't save that transaction. Please try again.");
+  try {
   fail(
     (
       await supabase
@@ -505,6 +507,7 @@ export async function saveMoney(input: MoneyTransactionInput, id?: string) {
       ).error,
       "We couldn't update that transaction's Goal links.",
     );
+  } finally { notifyActivityChange('money_transactions'); }
 }
 export async function removeMoney(id: string) {
   const u = await goalOwner();
@@ -521,6 +524,7 @@ export async function removeMoney(id: string) {
     ).error,
     "We couldn't delete that transaction. Please try again.",
   );
+  notifyActivityChange('money_transactions');
 }
 export async function saveRecurring(input: MoneyRecurringInput, id?: string) {
   const u = await goalOwner(),

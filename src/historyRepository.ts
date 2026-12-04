@@ -1,7 +1,10 @@
 import { supabase } from "./supabase";
 import { goalOwner } from "./goalsRepository";
 import { formatDisplayLabel } from "./displayLabels";
-import { fovynDateKey, shiftDateKey } from "./fovynDate";
+import { fovynDateKey, fovynDateInstant, shiftDateKey } from "./fovynDate";
+import {activityWindow,projectActivities,flagPotentialDuplicateActivities,sourceIdentity,type ActivityFact} from './activityProjection';
+import {loadActivityProjection} from './activityProjectionRepository';
+import {notifyActivityChange} from './activityInvalidation';
 
 const fail = (label: string, error: { message: string } | null) => {
   if (error) throw new Error(`${label}: ${error.message}`);
@@ -22,7 +25,13 @@ export type HistoryItem = {
     | "social"
     | "alcohol"
     | "recovery"
+    | "weekly"
+    | "reading"
+    | "health"
     | "growth";
+  source?:string;
+  possibleDuplicate?:boolean;
+  timeKnown?:boolean;
   logView?: string;
   iconKey?: string | null;
   title: string;
@@ -82,6 +91,9 @@ const historyDomainPriority: Record<HistoryItem["kind"], number> = {
   hobby: 80,
   habit: 75,
   note: 70,
+  weekly: 80,
+  reading: 85,
+  health: 80,
   record: 10,
   growth: 5,
 };
@@ -105,6 +117,10 @@ export function deduplicateHistoryItems(items: HistoryItem[]) {
     });
   }
   return [...canonical.values()];
+}
+export function activityHistoryItem(fact:ActivityFact):HistoryItem{
+ const kind=fact.source==='weekly_activity_entries'?(fact.categoryKey==='reading'?'reading':'weekly'):fact.source==='reading_books'?'reading':'health';
+ return {id:fact.sourceId,canonicalId:fact.identity,source:fact.source,kind,title:fact.title,detail:fact.detail,occurredAt:fact.occurredAt,dateKey:fact.dateKey,timeKnown:fact.timeKnown,corrected:Boolean(fact.corrected),goalNames:[],derived:fact.source!=='weekly_activity_entries',possibleDuplicate:Boolean(fact.possibleDuplicate)};
 }
 
 export function streakForDates(values: string[], today = new Date()) {
@@ -132,7 +148,9 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
   const timezone = profile.data?.timezone || "UTC",
     today = fovynDateKey(timezone),
     sinceKey = days ? shiftDateKey(today, -days) : undefined,
-    since = sinceKey ? `${sinceKey}T00:00:00.000Z` : undefined;
+    since = sinceKey ? fovynDateInstant(sinceKey,timezone).toISOString() : undefined;
+  const window=activityWindow(sinceKey??'1900-01-01',shiftDateKey(today,1),timezone);
+  const supplementsPromise=loadActivityProjection(user.id,window,['weekly_activity_entries','reading_books','health_exercise_sessions','health_sleep_sessions']);
   let recordsQuery = supabase
     .from("tracking_records")
     .select(
@@ -150,14 +168,14 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     .limit(500);
   if (since) {
     recordsQuery = recordsQuery.gte("occurred_at", since);
-    habitsQuery = habitsQuery.gte("entry_date", since.slice(0, 10));
+    habitsQuery = habitsQuery.gte("entry_date", sinceKey!);
   }
-  const [records, entries, trackers, habits, links] = await Promise.all([
+  const firstPromise = Promise.all([
     recordsQuery,
     habitsQuery,
     supabase
       .from("trackers")
-      .select("id,name,module,icon_key,custom_unit")
+      .select("id,name,module,icon_key,custom_unit,unit_key,measurement_type")
       .eq("owner_id", user.id),
     supabase
       .from("habits")
@@ -167,12 +185,8 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
       .from("goal_contributions")
       .select("record_id,goals(title)")
       .eq("owner_id", user.id),
+    supplementsPromise,
   ]);
-  fail("History records", records.error);
-  fail("History habits", entries.error);
-  fail("History trackers", trackers.error);
-  fail("History habit names", habits.error);
-  fail("History Goal links", links.error);
   let notesQuery = supabase
     .from("notes")
     .select("id,title,body,occurred_at,corrected_at")
@@ -181,15 +195,13 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     .order("occurred_at", { ascending: false })
     .limit(500);
   if (since) notesQuery = notesQuery.gte("occurred_at", since);
-  const [notes, noteLinks] = await Promise.all([
+  const notePromise = Promise.all([
     notesQuery,
     supabase
       .from("note_goals")
       .select("note_id,goals(title)")
       .eq("owner_id", user.id),
   ]);
-  fail("History Notes", notes.error);
-  fail("History Note links", noteLinks.error);
   let sleepQuery = supabase
     .from("sleep_entries")
     .select("id,bedtime,wake_time,quality,waking_energy,corrected_at")
@@ -198,34 +210,30 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     .order("wake_time", { ascending: false })
     .limit(500);
   if (since) sleepQuery = sleepQuery.gte("wake_time", since);
-  const [sleep, sleepLinks] = await Promise.all([
+  const sleepPromise = Promise.all([
     sleepQuery,
     supabase
       .from("sleep_entry_goals")
       .select("sleep_entry_id,goals(title)")
       .eq("owner_id", user.id),
   ]);
-  fail("History Sleep", sleep.error);
-  fail("History Sleep links", sleepLinks.error);
   let activityQuery = supabase
     .from("cardio_entries")
     .select(
-      "id,activity,duration_min,distance_km,is_social,occurred_at,performed_on,corrected_at",
+      "id,tracker_id,activity,duration_min,distance_km,is_social,occurred_at,performed_on,corrected_at",
     )
     .eq("owner_id", user.id)
     .is("deleted_at", null)
     .order("occurred_at", { ascending: false })
     .limit(500);
-  if (since) activityQuery = activityQuery.gte("occurred_at", since);
-  const [activities, activityLinks] = await Promise.all([
+  if (since) activityQuery = activityQuery.or(`occurred_at.gte.${since},and(occurred_at.is.null,performed_on.gte.${sinceKey})`);
+  const activityPromise = Promise.all([
     activityQuery,
     supabase
       .from("cardio_entry_goals")
       .select("cardio_entry_id,goals(title)")
       .eq("owner_id", user.id),
   ]);
-  fail("History Activities", activities.error);
-  fail("History Activity links", activityLinks.error);
   let nutritionQuery = supabase
     .from("nutrition_entries")
     .select(
@@ -236,15 +244,13 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     .order("occurred_at", { ascending: false })
     .limit(500);
   if (since) nutritionQuery = nutritionQuery.gte("occurred_at", since);
-  const [nutrition, nutritionLinks] = await Promise.all([
+  const nutritionPromise = Promise.all([
     nutritionQuery,
     supabase
       .from("nutrition_entry_goals")
       .select("nutrition_entry_id,goals(title)")
       .eq("owner_id", user.id),
   ]);
-  fail("History Nutrition", nutrition.error);
-  fail("History Nutrition links", nutritionLinks.error);
   let moneyQuery = supabase
     .from("money_transactions")
     .select("id,transaction_type,amount,currency,title,occurred_at,note,corrected_at")
@@ -253,15 +259,13 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     .order("occurred_at", { ascending: false })
     .limit(500);
   if (since) moneyQuery = moneyQuery.gte("occurred_at", since);
-  const [money, moneyLinks] = await Promise.all([
+  const moneyPromise = Promise.all([
     moneyQuery,
     supabase
       .from("money_transaction_goals")
       .select("transaction_id,goals(title)")
       .eq("owner_id", user.id),
   ]);
-  fail("History Money", money.error);
-  fail("History Money links", moneyLinks.error);
   let hobbyQuery = supabase
     .from("hobby_entries")
     .select("id,hobby_id,amount,unit,occurred_at,note,corrected_at")
@@ -270,17 +274,14 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     .order("occurred_at", { ascending: false })
     .limit(500);
   if (since) hobbyQuery = hobbyQuery.gte("occurred_at", since);
-  const [hobbyEntries, hobbies, hobbyLinks] = await Promise.all([
+  const hobbyPromise = Promise.all([
     hobbyQuery,
-    supabase.from("hobbies").select("id,name").eq("owner_id", user.id),
+    supabase.from("hobbies").select("id,name,measure_type,unit").eq("owner_id", user.id),
     supabase
       .from("hobby_entry_goals")
       .select("entry_id,goals(title)")
       .eq("owner_id", user.id),
   ]);
-  fail("History Hobbies", hobbyEntries.error);
-  fail("History Hobby names", hobbies.error);
-  fail("History Hobby links", hobbyLinks.error);
   let trainingQuery = supabase
     .from("training_sessions")
     .select(
@@ -290,12 +291,30 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     .order("performed_on", { ascending: false })
     .limit(500);
   if (since)
-    trainingQuery = trainingQuery.gte("performed_on", since.slice(0, 10));
-  const training = await trainingQuery;
-  fail("History Training", training.error);
+    trainingQuery = trainingQuery.gte("performed_on", sinceKey!);
+  const trainingPromise=Promise.resolve(trainingQuery);
   let growthQuery=supabase.from("goal_events").select("id,goal_id,occurred_at,details,goals(title)").eq("owner_id",user.id).eq("event_type","tree_grew").order("occurred_at",{ascending:false}).limit(500);
   if(since)growthQuery=growthQuery.gte("occurred_at",since);
-  const growth=await growthQuery;
+  const [[records, entries, trackers, habits, links, supplements],[notes, noteLinks],[sleep, sleepLinks],[activities, activityLinks],[nutrition, nutritionLinks],[money, moneyLinks],[hobbyEntries, hobbies, hobbyLinks],training,growth]=await Promise.all([firstPromise,notePromise,sleepPromise,activityPromise,nutritionPromise,moneyPromise,hobbyPromise,trainingPromise,growthQuery]);
+  fail("History records", records.error);
+  fail("History habits", entries.error);
+  fail("History trackers", trackers.error);
+  fail("History habit names", habits.error);
+  fail("History Goal links", links.error);
+  fail("History Notes", notes.error);
+  fail("History Note links", noteLinks.error);
+  fail("History Sleep", sleep.error);
+  fail("History Sleep links", sleepLinks.error);
+  fail("History Activities", activities.error);
+  fail("History Activity links", activityLinks.error);
+  fail("History Nutrition", nutrition.error);
+  fail("History Nutrition links", nutritionLinks.error);
+  fail("History Money", money.error);
+  fail("History Money links", moneyLinks.error);
+  fail("History Hobbies", hobbyEntries.error);
+  fail("History Hobby names", hobbies.error);
+  fail("History Hobby links", hobbyLinks.error);
+  fail("History Training", training.error);
   fail("History Tree growth",growth.error);
   const recordItems: HistoryItem[] = (records.data ?? []).map((r) => {
     const tracker = (trackers.data ?? []).find((t) => t.id === r.tracker_id),
@@ -306,10 +325,10 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
           return goal ? [goal.title] : [];
         }),
       kind = historyKindForModule(tracker?.module);
-    const unit = r.currency || r.custom_unit || tracker?.custom_unit || "",
-      fact = r.occurrence_status
+    const unit = r.currency || r.custom_unit || tracker?.custom_unit || r.unit_key || "",
+      fact = r.occurrence_status && r.occurrence_status!=='complete'
         ? formatDisplayLabel(r.occurrence_status)
-        : `${r.value}${unit ? ` ${unit}` : ""}`;
+        : r.value!=null?`${r.value}${unit ? ` ${unit}` : ""}`:'Completed';
     return {
       id: r.id,
       canonicalId: r.canonical_record_id,
@@ -334,6 +353,8 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
       detail:
         e.status === "skipped" ? "N/A" : e.note || formatDisplayLabel(e.status),
       occurredAt: `${e.entry_date}T12:00:00`,
+      dateKey:e.entry_date,
+      timeKnown:false,
       corrected: false,
       goalNames: [],
     };
@@ -374,7 +395,9 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
     logView: "activity",
     title: a.activity,
     detail: `${a.duration_min} min${a.distance_km != null ? ` · ${a.distance_km} km` : ""}${a.is_social ? " · social" : ""}`,
-    occurredAt: a.occurred_at ?? `${a.performed_on}T12:00:00`,
+    occurredAt: a.occurred_at ?? fovynDateInstant(a.performed_on,timezone,12).toISOString(),
+    timeKnown:Boolean(a.occurred_at),
+    dateKey:a.occurred_at?undefined:a.performed_on,
     corrected: Boolean(a.corrected_at),
     goalNames: (activityLinks.data ?? [])
       .filter((x) => x.cardio_entry_id === a.id)
@@ -442,7 +465,7 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
   const trainingItems: HistoryItem[] = (training.data ?? []).map((session) => {
     const source = session.source_payload as Record<string, unknown> | null,
       mode =
-        session.session_type === "normal"
+        !session.session_type||session.session_type === "normal"
           ? ""
           : `${session.session_type[0].toUpperCase() + session.session_type.slice(1)} · `;
     return {
@@ -450,27 +473,33 @@ export async function loadHistory(days = 30): Promise<HistoryData> {
       kind: "training",
       title: `${session.workout_type} ${session.variant}`,
       detail: `${mode}${session.notes || `${session.duration_min == null ? "Workout" : `${session.duration_min} min`}`}`,
-      occurredAt: `${session.performed_on}T12:00:00`,
+      occurredAt: fovynDateInstant(session.performed_on,timezone,12).toISOString(),
+      dateKey:session.performed_on,
+      timeKnown:false,
       corrected: Boolean(source?.corrected_at),
       goalNames: [],
     };
   });
   const growthItems:HistoryItem[]=(growth.data??[]).map(event=>{const goal=event.goals as unknown as {title:string}|null,details=event.details as Record<string,unknown>;return{id:event.id,kind:"growth",iconKey:"growth-rings",title:goal?`${goal.title} grew`:"Goal Tree grew",detail:`Stage ${details.to_stage??"advanced"}`,occurredAt:event.occurred_at,corrected:false,goalNames:goal?[goal.title]:[],derived:true}});
+  const joinedFacts=flagPotentialDuplicateActivities([...supplements,...projectActivities({tracking_records:records.data??[],trackers:trackers.data??[],hobby_entries:hobbyEntries.data??[],hobbies:hobbies.data??[],cardio_entries:activities.data??[]},window)]);
+  const flagged=new Set(joinedFacts.filter(fact=>fact.possibleDuplicate).map(fact=>fact.identity));
+  const supplementItems=joinedFacts.filter(f=>['weekly_activity_entries','reading_books','health_exercise_sessions','health_sleep_sessions'].includes(f.source)).map(activityHistoryItem);
   const items = deduplicateHistoryItems([
-      ...recordItems,
+      ...recordItems.map(item=>({...item,source:'tracking_records',possibleDuplicate:flagged.has(sourceIdentity('tracking_records',item.canonicalId??item.id))})),
       ...habitItems,
       ...noteItems,
       ...sleepItems,
-      ...activityItems,
+      ...activityItems.map(item=>({...item,source:'cardio_entries',possibleDuplicate:flagged.has(sourceIdentity('cardio_entries',item.id))})),
       ...nutritionItems,
       ...moneyItems,
-      ...hobbyItems,
+      ...hobbyItems.map(item=>({...item,source:'hobby_entries',possibleDuplicate:flagged.has(sourceIdentity('hobby_entries',item.id))})),
       ...trainingItems,
+      ...supplementItems,
       ...growthItems,
     ])
       .map((item) => ({
         ...item,
-        dateKey: fovynDateKey(timezone, new Date(item.occurredAt)),
+        dateKey: item.dateKey??fovynDateKey(timezone, new Date(item.occurredAt)),
       }))
       .filter((item) => !sinceKey || item.dateKey >= sinceKey)
       .sort((a, b) => b.occurredAt.localeCompare(a.occurredAt)),
@@ -495,6 +524,8 @@ const softDeleteTable: Partial<Record<HistoryItem["kind"], string>> = {
   nutrition: "nutrition_entries",
   money: "money_transactions",
   hobby: "hobby_entries",
+  weekly: "weekly_activity_entries",
+  reading: "weekly_activity_entries",
 };
 export const historyDeleteTarget = (kind: HistoryItem["kind"]) =>
   softDeleteTable[kind] ??
@@ -504,15 +535,13 @@ export const historyDeleteTarget = (kind: HistoryItem["kind"]) =>
       ? "training_sessions"
       : null);
 export async function deleteHistoryItem(item: HistoryItem) {
+  if(item.derived)throw new Error('Open the authoritative record to make changes.');
   const user = await goalOwner(),
     table = softDeleteTable[item.kind];
   if (table) {
     let query = supabase
       .from(table)
-      .update({
-        deleted_at: new Date().toISOString(),
-        updated_at: new Date().toISOString(),
-      })
+      .update(table==='weekly_activity_entries'?{deleted_at:new Date().toISOString()}:{deleted_at: new Date().toISOString(),updated_at: new Date().toISOString()})
       .eq("owner_id", user.id)
       .is("deleted_at", null);
     query = table === "tracking_records" && item.canonicalId
@@ -520,6 +549,7 @@ export async function deleteHistoryItem(item: HistoryItem) {
       : query.eq("id", item.id);
     const result = await query.select("id");
     fail("Delete History entry", result.error);
+    notifyActivityChange(table);
     return;
   }
   if (item.kind === "habit") {
@@ -531,6 +561,7 @@ export async function deleteHistoryItem(item: HistoryItem) {
       .select("id")
       .single();
     fail("Delete Habit occurrence", result.error);
+    notifyActivityChange('habit_entries');
     return;
   }
   if (item.kind === "training") {
@@ -542,6 +573,7 @@ export async function deleteHistoryItem(item: HistoryItem) {
       .select("id")
       .single();
     fail("Delete Training session", result.error);
+    notifyActivityChange('training_sessions');
     return;
   }
   throw new Error("This History event cannot be deleted.");

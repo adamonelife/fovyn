@@ -1,6 +1,7 @@
 // Supabase's generated runtime checks are performed after every query via fail().
 // @ts-nocheck
 import { supabase } from "./supabase";
+import {notifyActivityChange} from './activityInvalidation';
 import {
   buildWorkout,
   type Exercise,
@@ -305,6 +306,7 @@ export async function saveWorkout(payload: WorkoutSave) {
     if(cleanup.error)throw new Error('Workout save was interrupted and needs attention before retrying.');
     throw reason;
   }
+  notifyActivityChange('training_sessions');
   return session.data.id;
 }
 
@@ -337,5 +339,5 @@ export async function loadTrainingSession(id:string):Promise<TrainingSessionDeta
 }
 export async function correctTrainingSession(id:string,input:TrainingSessionCorrection,exercises:TrainingSessionExercise[]){
   validateTrainingSessionCorrection(input);validateTrainingSessionExercises(exercises);
-  const result=await supabase!.rpc('correct_training_session',{p_session_id:id,p_session:input,p_exercises:exercises.map(exercise=>({exercise_id:exercise.exerciseId,name:exercise.name,slot:exercise.slot,position:exercise.position,rpe:exercise.rpe,notes:exercise.notes,sets:exercise.sets}))});fail('Correct Training session',result.error);
+  const result=await supabase!.rpc('correct_training_session',{p_session_id:id,p_session:input,p_exercises:exercises.map(exercise=>({exercise_id:exercise.exerciseId,name:exercise.name,slot:exercise.slot,position:exercise.position,rpe:exercise.rpe,notes:exercise.notes,sets:exercise.sets}))});fail('Correct Training session',result.error);notifyActivityChange('training_sessions');
 }

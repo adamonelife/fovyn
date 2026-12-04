@@ -45,6 +45,9 @@ const dayGroups: [HistoryItem["kind"][], string][] = [
   [["nutrition"], "Nutrition"],
   [["activity"], "Activity"],
   [["training"], "Training"],
+  [["reading"], "Reading"],
+  [["weekly"], "General activities"],
+  [["health"], "Health Connect"],
   [["habit"], "Habits & Routines"],
   [["money"], "Money"],
   [["hobby"], "Hobbies"],
@@ -93,10 +96,11 @@ function RecordRow({
           <small>
             {item.detail}
             {item.corrected ? " · Corrected" : ""}
+            {item.possibleDuplicate ? " · Possible overlap; review original records" : ""}
           </small>
         </span>
         <time>
-          {new Date(item.occurredAt).toLocaleTimeString(undefined, {
+          {item.timeKnown===false?'':new Date(item.occurredAt).toLocaleTimeString(undefined, {
             hour: "2-digit",
             minute: "2-digit",
             timeZone: timezone,
@@ -286,7 +290,7 @@ export default function HistoryModule({
         (item) =>
           item.corrected ||
           item.goalNames.length > 0 ||
-          item.kind === "training",
+          item.kind === "training" || item.kind==='reading' || item.kind==='weekly' || item.kind==='health',
       ) ?? [],
     [data],
   );

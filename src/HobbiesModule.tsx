@@ -272,10 +272,10 @@ export default function HobbiesModule({ query = "",initialEntryId }: { query?: s
     [editingEntry, setEditingEntry] = useState<HobbyEntry | null | undefined>(),
     [error, setError] = useState(""),
     [loading, setLoading] = useState(true);
-  const load = async () => {
+  const load = async (openInitial=false) => {
     setLoading(true);
     try {
-      const next=await loadHobbies();setData(next);if(initialEntryId)setEditingEntry(next.entries.find(entry=>entry.id===initialEntryId));
+      const next=await loadHobbies();setData(next);if(openInitial&&initialEntryId)setEditingEntry(next.entries.find(entry=>entry.id===initialEntryId));
       setError("");
     } catch (x) {
       setError(x instanceof Error ? x.message : "Unable to load Hobbies");
@@ -284,8 +284,8 @@ export default function HobbiesModule({ query = "",initialEntryId }: { query?: s
     }
   };
   useEffect(() => {
-    load();
-  }, []);
+    void load(true);
+  }, [initialEntryId]);
   if (loading)
     return <div className="page-wrap tracker-loading">Loading Hobbies…</div>;
   const term = query.trim().toLowerCase(),
@@ -345,7 +345,7 @@ export default function HobbiesModule({ query = "",initialEntryId }: { query?: s
                 aria-label={`Archive ${h.name}`}
                 onClick={() =>
                   confirm(`Archive ${h.name}? Its History will remain.`) &&
-                  archiveHobby(h.id).then(load)
+                  archiveHobby(h.id).then(()=>load())
                 }
               >
                 <Archive />
@@ -387,7 +387,7 @@ export default function HobbiesModule({ query = "",initialEntryId }: { query?: s
                 onClick={() =>
                   confirm(
                     "Remove this Hobby entry from History and Goal progress?",
-                  ) && removeHobbyEntry(e.id).then(load)
+                  ) && removeHobbyEntry(e.id).then(()=>load())
                 }
               >
                 <Trash2 />

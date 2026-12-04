@@ -11,6 +11,7 @@ import {
   type WakingEnergy,
 } from "./sleepRepository";
 import { formatDisplayLabel } from "./displayLabels";
+import ImportedSleepPanel from './ImportedSleepPanel';
 
 const local = (date: Date) =>
   new Date(date.getTime() - date.getTimezoneOffset() * 60000)
@@ -242,12 +243,12 @@ export default function SleepModule({
     [editing, setEditing] = useState<SleepEntry | null | undefined>(undefined),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
-  const load = async () => {
+  const load = async (openInitial=false) => {
     setLoading(true);
     try {
       const next = await loadSleep();
       setData(next);
-      if (initialEntryId)
+      if (openInitial && initialEntryId)
         setEditing(next.entries.find((entry) => entry.id === initialEntryId));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load Sleep");
@@ -256,8 +257,8 @@ export default function SleepModule({
     }
   };
   useEffect(() => {
-    load();
-  }, []);
+    void load(true);
+  }, [initialEntryId]);
   if (loading)
     return <div className="page-wrap tracker-loading">Loading Sleep…</div>;
   const term = query.trim().toLowerCase(),
@@ -278,6 +279,7 @@ export default function SleepModule({
         </button>
       </header>
       {error && <p className="goal-error">{error}</p>}
+      <ImportedSleepPanel limit={30} initialEntryId={initialEntryId} manual={data.entries}/>
       <div className="sleep-list">
         {entries.map((e) => (
           <article key={e.id}>
@@ -321,7 +323,7 @@ export default function SleepModule({
           <div className="empty-state">
             <Moon />
             <h2>
-              {term ? "No matching Sleep entries" : "No sleep recorded yet"}
+              {term ? "No matching manual Sleep entries" : "No manually logged sleep yet"}
             </h2>
           </div>
         )}

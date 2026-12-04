@@ -11,11 +11,12 @@ import TreeThumbnail from './TreeThumbnail';
 import TreeGuide from './TreeGuide';
 import {activePresentation as productPresentation} from './adam/presentation';
 import {goalTreeIdentity,treeLevelLabel} from './forestGoalState';
+import {goalSourceMetrics,metricDefinition,compatibleSourceUnit,type GoalSourceMetric} from './goalSourceProgress';
+import {currencyCodes} from './currencies';
+import {subscribeActivityChanges} from './activityInvalidation';
 
-type Options={areas:AreaRow[];units:UnitRow[];subcategories:SubcategoryRow[];trackers:GoalTracker[];timezone:string};
-const today=()=>new Date().toISOString().slice(0,10);
-export const recentGoalStart=()=>{const date=new Date();date.setDate(date.getDate()-7);return date.toISOString().slice(0,10)};
-const yesterday=()=>{const date=new Date();date.setDate(date.getDate()-1);return date.toISOString().slice(0,10)};
+type Options={areas:AreaRow[];units:UnitRow[];subcategories:SubcategoryRow[];trackers:GoalTracker[];timezone:string;weekStartsOn:number;currency:string;categories:{key:string;name:string}[]};
+export const recentGoalStart=(timezone='UTC')=>shiftDateKey(fovynDateKey(timezone),-7);
 
 function SignIn({onDone}:{onDone:()=>void}){
   const[email,setEmail]=useState(''),[password,setPassword]=useState(''),[error,setError]=useState('');
@@ -30,6 +31,7 @@ function SignIn({onDone}:{onDone:()=>void}){
 
 function Editor({options,goal,initialTrackerId='',first=false,close,saved}:{options:Options;goal?:GoalBundle;initialTrackerId?:string;first?:boolean;close:()=>void;saved:()=>void}){
   const rule=goal?.rule;
+  const today=()=>fovynDateKey(options.timezone),yesterday=()=>shiftDateKey(today(),-1);
   const[title,setTitle]=useState(goal?.title??'');
   const[description,setDescription]=useState(goal?.description??'');
   const[area,setArea]=useState(goal?.area_key??options.areas[0]?.key??'health');
@@ -49,12 +51,16 @@ function Editor({options,goal,initialTrackerId='',first=false,close,saved}:{opti
   const[endsOn,setEndsOn]=useState(goal?.ends_on??'');
   const[trackerId,setTrackerId]=useState(goal?.tracker_id??initialTrackerId);
   const[saving,setSaving]=useState(false),[error,setError]=useState('');
-  const units=options.units.filter(x=>x.measurement_type===measurement);
-  const selectedTracker=options.trackers.find(x=>x.id===trackerId);
+  const[metric,setMetric]=useState<GoalSourceMetric|''>(goal?.progress_metric??'');
+  const[category,setCategory]=useState(goal?.progress_category_key??'');
+  const[currency,setCurrency]=useState(goal?.progress_currency??options.currency);
+  const definition=metric?metricDefinition(metric):null;
+  const units=options.units.filter(x=>x.measurement_type===measurement&&(!metric||compatibleSourceUnit(metric,measurement,x.key)));
+  const selectedTracker=!metric?options.trackers.find(x=>x.id===trackerId):undefined;
   useEffect(()=>{if(!goal&&selectedTracker){setArea(selectedTracker.area_key);setSubcategory(selectedTracker.subcategory_id??'');setMeasurement(selectedTracker.measurement_type);setUnit(selectedTracker.unit_key??'');setCustomUnit(selectedTracker.custom_unit??'');if(!title)setTitle(selectedTracker.name)}},[trackerId]);
-  useEffect(()=>{if(measurement!=='custom'&&!units.some(x=>x.key===unit))setUnit(units[0]?.key??'');},[measurement]);
-  const input=():GoalInput=>({title:title.trim(),description:description.trim(),areaKey:area,subcategoryId:subcategory||undefined,goalKind:kind,priority,negotiability,startsOn,endsOn:endsOn||undefined,measurementType:measurement,unitKey:unit||undefined,customUnit:customUnit.trim()||undefined,operator,targetMin:Number(targetMin),targetMax:targetMax===''?undefined:Number(targetMax),period,aggregation,trackerId:trackerId||undefined,trackerModule:'metrics',trackerName:title.trim()});
-  const valid=title.trim()&&Number.isFinite(Number(targetMin))&&(operator!=='range'||Number.isFinite(Number(targetMax)))&&(measurement!=='custom'||customUnit.trim())&&startsOn>=recentGoalStart();
+  useEffect(()=>{if(measurement!=='custom'&&!units.some(x=>x.key===unit))setUnit(units[0]?.key??'');},[measurement,metric]);
+  const input=():GoalInput=>({title:title.trim(),description:description.trim(),areaKey:area,subcategoryId:subcategory||undefined,goalKind:kind,priority,negotiability,startsOn,endsOn:endsOn||undefined,measurementType:measurement,unitKey:unit||undefined,customUnit:customUnit.trim()||undefined,operator,targetMin:Number(targetMin),targetMax:targetMax===''?undefined:Number(targetMax),period,aggregation,trackerId:trackerId||undefined,trackerModule:'metrics',trackerName:title.trim(),binding:{progress_metric:metric||null,progress_category_key:definition?.category?category||null:null,progress_currency:definition?.measurement==='money'?currency:null}});
+  const valid=title.trim()&&Number.isFinite(Number(targetMin))&&(operator!=='range'||Number.isFinite(Number(targetMax)))&&(measurement!=='custom'||customUnit.trim())&&(Boolean(goal)||startsOn>=recentGoalStart(options.timezone))&&(!metric||Boolean(unit));
   return <div className="sheet-shade" onMouseDown={close}>
 <section className="goal-editor-v1" onMouseDown={e=>e.stopPropagation()}>
 <button className="sheet-close" onClick={close} aria-label="Close">
@@ -67,7 +73,7 @@ function Editor({options,goal,initialTrackerId='',first=false,close,saved}:{opti
 </label>
 <label className="span-2">Description<textarea value={description} onChange={e=>setDescription(e.target.value)} placeholder="Optional context"/>
 </label>
-{!goal&&<label className="span-2">How will this Goal be tracked?<select value={trackerId} onChange={e=>setTrackerId(e.target.value)}><option value="">Create New Log Item</option>{options.trackers.map(x=><option value={x.id} key={x.id}>Use {x.name} · {formatDisplayLabel(x.module)}</option>)}</select></label>}
+<label className="span-2">Progress source<select value={metric} onChange={e=>{const selected=e.target.value as GoalSourceMetric|'';setMetric(selected);setCategory('');if(selected){const def=metricDefinition(selected);setMeasurement(def.measurement);setUnit(options.units.find(u=>compatibleSourceUnit(selected,u.measurement_type,u.key))?.key??'');setAggregation('sum')}}}><option value="">Manual or existing linked log item</option>{Object.entries(goalSourceMetrics).map(([key,value])=><option key={key} value={key}>{value.label}</option>)}</select></label>{definition?.category&&<label className="span-2">Activity category<select value={category} onChange={e=>setCategory(e.target.value)}><option value="">All matching activities</option>{options.categories.map(x=><option value={x.key} key={x.key}>{x.name}</option>)}{category&&!options.categories.some(x=>x.key===category)&&<option value={category}>{category}</option>}</select></label>}{definition?.measurement==='money'&&<label>Currency<select value={currency} onChange={e=>setCurrency(e.target.value)}>{currencyCodes.map(x=><option key={x}>{x}</option>)}</select></label>}{metric&&<p className="span-2">Progress comes directly from recorded {definition?.label.toLowerCase()}. Previous contributions remain in history and are not added again.</p>}{!goal&&!metric&&<label className="span-2">How will this Goal be tracked?<select value={trackerId} onChange={e=>setTrackerId(e.target.value)}><option value="">Create New Log Item</option>{options.trackers.map(x=><option value={x.id} key={x.id}>Use {x.name} · {formatDisplayLabel(x.module)}</option>)}</select></label>}
 <label>Area<select value={area} disabled={Boolean(selectedTracker)} onChange={e=>{setArea(e.target.value);setSubcategory('')}}>{options.areas.map(x=>
 <option value={x.key} key={x.key}>{x.name}</option>)}</select>
 </label>
@@ -75,7 +81,7 @@ function Editor({options,goal,initialTrackerId='',first=false,close,saved}:{opti
 <option value="">None</option>{options.subcategories.filter(x=>x.area_key===area).map(x=>
 <option value={x.id} key={x.id}>{x.name}</option>)}</select>
 </label>
-<label>Measure<select value={measurement} disabled={Boolean(selectedTracker)} onChange={e=>setMeasurement(e.target.value as MeasurementType)}>{['weight','distance','duration','money','energy','mass','percentage','volume','count','time','rating','custom'].map(x=>
+<label>Measure<select value={measurement} disabled={Boolean(selectedTracker)||Boolean(metric)} onChange={e=>setMeasurement(e.target.value as MeasurementType)}>{['weight','distance','duration','money','energy','mass','percentage','volume','count','time','rating','custom'].map(x=>
 <option value={x} key={x}>{formatDisplayLabel(x)}</option>)}</select>
 </label>{measurement==='custom'?<label>Custom unit<input value={customUnit} onChange={e=>setCustomUnit(e.target.value)} placeholder="e.g. chapters"/>
 </label>:<label>Unit<select value={unit} onChange={e=>setUnit(e.target.value)}>{units.map(x=>
@@ -98,7 +104,7 @@ function Editor({options,goal,initialTrackerId='',first=false,close,saved}:{opti
 </label>
 <label>Calculate using<select value={aggregation} onChange={e=>setAggregation(e.target.value as Aggregation)}>
 <option value="sum">Total</option>
-<option value="count">Number of records</option>
+<option value="count" disabled={!!metric}>Number of records</option>
 <option value="latest">Latest amount</option>
 <option value="average">Average</option>
 </select>
@@ -119,7 +125,7 @@ function Editor({options,goal,initialTrackerId='',first=false,close,saved}:{opti
 <option value="non_negotiable">Non-Negotiable</option>
 </select>
 </label>
-<label className="span-2 goal-start-date">Starts<div><button type="button" className={startsOn===today()?'active':''} onClick={()=>setStartsOn(today())}>Today</button><button type="button" className={startsOn===yesterday()?'active':''} onClick={()=>setStartsOn(yesterday())}>Yesterday</button><input aria-label="Select Goal start date" type="date" min={recentGoalStart()} value={startsOn} onChange={e=>setStartsOn(e.target.value)}/></div><small>Up to seven days ago</small></label>
+<label className="span-2 goal-start-date">Starts<div><button type="button" className={startsOn===today()?'active':''} onClick={()=>setStartsOn(today())}>Today</button><button type="button" className={startsOn===yesterday()?'active':''} onClick={()=>setStartsOn(yesterday())}>Yesterday</button><input aria-label="Select Goal start date" type="date" min={goal?undefined:recentGoalStart(options.timezone)} value={startsOn} onChange={e=>setStartsOn(e.target.value)}/></div><small>{goal?"Existing dates are preserved":"Up to seven days ago"}</small></label>
 <label>Ends<input type="date" value={endsOn} min={startsOn} onChange={e=>setEndsOn(e.target.value)} disabled={kind==='permanent'}/>
 </label>
 </div>{error&&<p className="goal-error">{error}</p>}<button className="save-record" disabled={!valid||saving} onClick={async()=>{setSaving(true);setError('');try{goal?await updateGoal(goal,input()):await createGoal(input());saved();}catch(e){setError(e instanceof Error?e.message:'Unable to save Goal')}finally{setSaving(false)}}}>{saving?'Saving…':goal?'Save Goal changes':'Add Goal'}</button>
@@ -195,13 +201,13 @@ function PruneEditor({goal,options,close,saved}:{goal:GoalBundle;options:Options
 </section>
 </div>}
 
-function Detail({goal,options,close,changed,openLog}:{goal:GoalBundle;options:Options;close:()=>void;changed:()=>void;openLog?:(module:string,name:string)=>void}){
+function Detail({goal,options,close,changed,openLog,openSource}:{goal:GoalBundle;options:Options;close:()=>void;changed:()=>void;openLog?:(module:string,name:string)=>void;openSource?:(module:string,id?:string,date?:string,sourceType?:string)=>void}){
   const[editing,setEditing]=useState<'details'|'prune'|null>(null),[guideOpen,setGuideOpen]=useState(false),[value,setValue]=useState(''),[note,setNote]=useState(''),[busy,setBusy]=useState(false),[error,setError]=useState('');
   const currentDate=fovynDateKey(options.timezone),minimumDate=[goal.starts_on,shiftDateKey(currentDate,-7)].sort().at(-1)!,[occurrenceDate,setOccurrenceDate]=useState(currentDate);
   const[correcting,setCorrecting]=useState<RecordRow|null>(null),[correctedValue,setCorrectedValue]=useState(''),[correctedNote,setCorrectedNote]=useState(''),[correctedDate,setCorrectedDate]=useState(currentDate);
   const submitGuard=useRef(false);
-  const unit=options.units.find(x=>x.key===goal.rule?.unit_key)?.symbol??goal.rule?.custom_unit??'';
-  const progress=goal.rule?goalProgress(goal.rule,goal.records,new Date(),1,goal.starts_on,goal.ends_on):{actual:0,percent:0};
+  const unit=goal.progress_currency??goal.recordCurrency??options.units.find(x=>x.key===goal.rule?.unit_key)?.symbol??goal.rule?.custom_unit??'';
+  const progress=goal.rule?goalProgress(goal.rule,goal.progressRecords,new Date(),options.weekStartsOn,goal.starts_on,goal.ends_on,options.timezone):{actual:0,percent:0,hasData:false};
   const act=async(fn:()=>Promise<unknown>)=>{setBusy(true);setError('');try{await fn();changed();close();}catch(e){setError(e instanceof Error?e.message:'Unable to update Goal')}finally{setBusy(false)}};
   if(editing==='details')return <Editor options={options} goal={goal} close={()=>setEditing(null)} saved={()=>{setEditing(null);changed();close()}}/>;
   if(editing==='prune')return <PruneEditor options={options} goal={goal} close={()=>setEditing(null)} saved={()=>{setEditing(null);changed();close()}}/>;
@@ -212,20 +218,20 @@ function Detail({goal,options,close,changed,openLog}:{goal:GoalBundle;options:Op
 <X/>
 </button>
 <p className="eyebrow">{formatDisplayLabel(goal.area_key)} · {formatDisplayLabel(goal.status)} Goal</p>
-<div className="goal-tree-identity">{productPresentation.forest&&<TreeThumbnail stage={goal.tree_stage} assetKey={goal.tree_asset_key} species={goal.tree_species}/>}<div><h1>{goal.title}</h1>{productPresentation.forest&&<button className="goal-tree-guide-link" onClick={()=>setGuideOpen(true)}>{treeLevelLabel(goal.tree_stage)} <ChevronRight/></button>}<small>{formatDisplayLabel(goal.area_key)}</small></div></div>{goal.description&&<p>{goal.description}</p>}{goal.tracker&&<section className="goal-tracked-by"><span>Tracked by</span><b>{goal.tracker.name}</b>{openLog&&<button onClick={()=>openLog(goal.tracker!.module,goal.tracker!.name)}>Log {goal.tracker.name}</button>}</section>}<div className="goal-live-progress">
+<div className="goal-tree-identity">{productPresentation.forest&&<TreeThumbnail stage={goal.tree_stage} assetKey={goal.tree_asset_key} species={goal.tree_species}/>}<div><h1>{goal.title}</h1>{productPresentation.forest&&<button className="goal-tree-guide-link" onClick={()=>setGuideOpen(true)}>{treeLevelLabel(goal.tree_stage)} <ChevronRight/></button>}<small>{formatDisplayLabel(goal.area_key)}</small></div></div>{goal.description&&<p>{goal.description}</p>}{goal.progress_metric?<section className="goal-tracked-by"><span>Automatically tracked from</span><b>{metricDefinition(goal.progress_metric).label}</b>{goal.progress_category_key&&<small>{options.categories.find(x=>x.key===goal.progress_category_key)?.name??goal.progress_category_key}</small>}<small>Update the original activity; this Goal recalculates automatically.</small></section>:goal.tracker&&<section className="goal-tracked-by"><span>Tracked by</span><b>{goal.tracker.name}</b>{openLog&&<button onClick={()=>openLog(goal.tracker!.module,goal.tracker!.name)}>Log {goal.tracker.name}</button>}</section>}<div className="goal-live-progress">
 <div>
 <b>{Math.round(progress.percent)}%</b>
 <span>Current progress</span>
 </div>
 <div>
-<b>{progress.actual.toLocaleString()} {unit}</b>
-<span>Recorded this {formatDisplayLabel(goal.rule?.period)}</span>
+<b>{progress.hasData?`${progress.actual.toLocaleString(undefined,{maximumFractionDigits:2})} ${unit}`:'No records'}</b>
+<span>Recorded this {formatDisplayLabel(goal.rule?.period)}</span>{goal.progressWarning&&<small>{goal.progressWarning}</small>}
 </div>
 </div>{goal.rule&&<section className="goal-rule-live">
 <span>CURRENT RULE</span>
 <b>{targetLabel(goal.rule,unit)}</b>
 <small>Effective from {new Date(goal.rule.effective_from+'T12:00').toLocaleDateString()}</small>
-</section>}{goal.status==='active'&&<section className="goal-contribute">
+</section>}{goal.status==='active'&&!goal.progress_metric&&<section className="goal-contribute">
 <h3>Log a real contribution</h3>
 <LogDatePicker selectedDate={occurrenceDate} today={currentDate} minDate={minimumDate} maxDate={currentDate} existingDates={goal.records.map(record=>fovynDateKey(options.timezone,new Date(record.occurred_at)))} onSelect={setOccurrenceDate}/>{goal.records.some(record=>fovynDateKey(options.timezone,new Date(record.occurred_at))===occurrenceDate)&&<p className="log-date-note">A contribution already exists on this date. Logging will add another.</p>}<div>
 <input type="number" inputMode="decimal" step="any" value={value} onChange={e=>setValue(e.target.value)} placeholder={`Value ${unit}`}/>
@@ -234,7 +240,7 @@ function Detail({goal,options,close,changed,openLog}:{goal:GoalBundle;options:Op
 <Plus/> Log</button>
 </div>
 </section>}<section className="goal-record-list">
-<h3>Contribution history</h3>{goal.records.slice().sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).map(r=>
+<h3>{goal.progress_metric?'Source records this period':'Contribution history'}</h3>{(goal.progress_metric?goal.progressRecords:goal.records).slice().sort((a,b)=>b.occurred_at.localeCompare(a.occurred_at)).map(r=>
 <div key={r.id}>{correcting?.id===r.id?<div className="record-correction">
 <input aria-label="Contribution date" type="date" min={minimumDate} max={currentDate} value={correctedDate} onChange={e=>setCorrectedDate(e.target.value)}/>
 <input type="number" inputMode="decimal" step="any" value={correctedValue} onChange={e=>setCorrectedValue(e.target.value)}/>
@@ -243,15 +249,15 @@ function Detail({goal,options,close,changed,openLog}:{goal:GoalBundle;options:Op
 <button onClick={()=>setCorrecting(null)}>Cancel</button>
 </div>:<>
 <span>
-<b>{r.value} {unit}</b>
+<b>{r.value} {r.custom_unit??unit}</b>
 <small>{r.note||'Contribution'}{r.corrected_at?' · corrected':''}</small>
 </span>
 <time>{new Date(r.occurred_at).toLocaleString(undefined,{timeZone:options.timezone})}</time>
 <span className="record-buttons">
-<button onClick={()=>{setCorrecting(r);setCorrectedValue(String(r.value));setCorrectedNote(r.note??'');setCorrectedDate(fovynDateKey(options.timezone,new Date(r.occurred_at)))}}>Correct</button>
-<button className="danger" onClick={()=>{if(confirm('Remove this contribution from progress?'))act(()=>deleteGoalRecord(r))}}>Remove</button>
+{r.derived?<>{openSource&&r.source_module&&<button onClick={()=>openSource(r.source_module!,r.source_id,r.activity_date??fovynDateKey(options.timezone,new Date(r.occurred_at)),r.source_type)}>Open source</button>}</>:<><button onClick={()=>{setCorrecting(r);setCorrectedValue(String(r.value));setCorrectedNote(r.note??'');setCorrectedDate(fovynDateKey(options.timezone,new Date(r.occurred_at)))}}>Correct</button>
+<button className="danger" onClick={()=>{if(confirm('Remove this contribution from progress?'))act(()=>deleteGoalRecord(r))}}>Remove</button></>}
 </span>
-</>}</div>)}{!goal.records.length&&<p>No contributions yet.</p>}</section>{goal.ruleHistory.length>1&&<section className="goal-record-list">
+</>}</div>)}{!(goal.progress_metric?goal.progressRecords:goal.records).length&&<p>No qualifying records yet.</p>}</section>{goal.progress_metric&&goal.records.length>0&&<section className="goal-record-list"><h3>Previous linked contributions</h3><p>Preserved for reference. These are not counted again while automatic progress is enabled.</p>{goal.records.map(r=><div key={r.id}><span>{r.value} {r.custom_unit??r.unit_key??''} · {r.note??'Contribution'}</span><time>{fovynDateKey(options.timezone,new Date(r.occurred_at))}</time></div>)}</section>}{goal.ruleHistory.length>1&&<section className="goal-record-list">
 <h3>Rule history</h3>{goal.ruleHistory.map(rule=>
 <div key={rule.id}>
 <span>
@@ -272,16 +278,18 @@ function Detail({goal,options,close,changed,openLog}:{goal:GoalBundle;options:Op
 <Pause/> Make Dormant</button>}{goal.status==='dormant'&&<button onClick={()=>act(()=>setGoalStatus(goal,'active'))}>
 <Play/> Awaken</button>}{!['completed','archived'].includes(goal.status)&&<button onClick={()=>act(()=>setGoalStatus(goal,'completed'))}>
 <Check/> Complete</button>}{!['ended','archived'].includes(goal.status)&&<button onClick={()=>act(()=>setGoalStatus(goal,'ended'))}>
-<Square/> End</button>}{!goal.records.length&&<button className="danger" onClick={()=>{if(confirm('Delete this empty Goal permanently?'))act(()=>deleteEmptyGoal(goal))}}>
+<Square/> End</button>}{!goal.records.length&&!goal.progress_metric&&<button className="danger" onClick={()=>{if(confirm('Delete this empty Goal permanently?'))act(()=>deleteEmptyGoal(goal))}}>
 <Trash2/> Delete</button>}</div>
 </section>
 </div>;
 }
 
-export default function GoalsModule({onFirstSetupComplete,initialTrackerId='',initialGoalId,startCreating=false,onInitialGoalHandled,onInitialTrackerHandled,openLog}:{onFirstSetupComplete?:()=>Promise<void>|void;initialTrackerId?:string;initialGoalId?:string;startCreating?:boolean;onInitialGoalHandled?:()=>void;onInitialTrackerHandled?:()=>void;openLog?:(module:string,name:string)=>void}={}){
-  const[sessionChecked,setSessionChecked]=useState(false),[signedIn,setSignedIn]=useState(false),[goals,setGoals]=useState<GoalBundle[]>([]),[options,setOptions]=useState<Options>({areas:[],units:[],subcategories:[],trackers:[],timezone:'UTC'}),[loading,setLoading]=useState(true),[error,setError]=useState(''),[creating,setCreating]=useState(Boolean(initialTrackerId)||startCreating),[selected,setSelected]=useState<GoalBundle|null>(null),[filter,setFilter]=useState<'primary'|'secondary'|'dormant'|'completed'|'ended'>('primary'),[view,setView]=useState<'goals'|'groves'>('goals');
+export default function GoalsModule({onFirstSetupComplete,initialTrackerId='',initialGoalId,startCreating=false,onInitialGoalHandled,onInitialTrackerHandled,openLog,openSource}:{onFirstSetupComplete?:()=>Promise<void>|void;initialTrackerId?:string;initialGoalId?:string;startCreating?:boolean;onInitialGoalHandled?:()=>void;onInitialTrackerHandled?:()=>void;openLog?:(module:string,name:string)=>void;openSource?:(module:string,id?:string,date?:string,sourceType?:string)=>void}={}){
+  const[sessionChecked,setSessionChecked]=useState(false),[signedIn,setSignedIn]=useState(false),[goals,setGoals]=useState<GoalBundle[]>([]),[options,setOptions]=useState<Options>({areas:[],units:[],subcategories:[],trackers:[],timezone:'UTC',weekStartsOn:1,currency:'USD',categories:[]}),[loading,setLoading]=useState(true),[error,setError]=useState(''),[creating,setCreating]=useState(Boolean(initialTrackerId)||startCreating),[selected,setSelected]=useState<GoalBundle|null>(null),[filter,setFilter]=useState<'primary'|'secondary'|'dormant'|'completed'|'ended'>('primary'),[view,setView]=useState<'goals'|'groves'>('goals');
   const load=async()=>{setLoading(true);setError('');try{const[o,g]=await Promise.all([loadGoalOptions(),listGoals()]);setOptions(o);setGoals(g);setSignedIn(true);}catch(e){setError(e instanceof Error?e.message:'Unable to load Goals')}finally{setLoading(false);setSessionChecked(true)}};
   useEffect(()=>{supabase.auth.getSession().then(x=>{if(x.data.session)load();else{setSessionChecked(true);setLoading(false)}});const{data}=supabase.auth.onAuthStateChange((_e,s)=>{setSignedIn(Boolean(s));if(s)load()});return()=>data.subscription.unsubscribe();},[]);
+  useEffect(()=>subscribeActivityChanges(()=>{if(signedIn)void load()}),[signedIn]);
+  useEffect(()=>{if(selected)setSelected(goals.find(g=>g.id===selected.id)??null)},[goals]);
   useEffect(()=>{if(initialGoalId&&goals.length){const goal=goals.find(g=>g.id===initialGoalId);if(goal){setSelected(goal);onInitialGoalHandled?.();}}},[initialGoalId,goals]);
   useEffect(()=>{if(startCreating)onInitialGoalHandled?.();},[startCreating]);
   const visible=useMemo(()=>goals.filter(g=>filter==='primary'||filter==='secondary'?g.status==='active'&&g.presentation_priority===filter:g.status===filter),[goals,filter]);
@@ -303,7 +311,7 @@ export default function GoalsModule({onFirstSetupComplete,initialTrackerId='',in
 <button className={filter===x?'active':''} onClick={()=>setFilter(x)} key={x}>{formatDisplayLabel(x)}</button>)}</div>
 <div className="goal-tabs goal-tabs-secondary">{(['dormant','completed','ended'] as const).map(x=>
 <button className={filter===x?'active':''} onClick={()=>setFilter(x)} key={x}>{formatDisplayLabel(x,{dormant:productPresentation.forest?'Dormant Woods':'Dormant Goals'})}</button>)}</div>
-<div className="goals-list">{visible.map(goal=>{const unit=options.units.find(x=>x.key===goal.rule?.unit_key)?.symbol??goal.rule?.custom_unit??'';const progress=goal.rule?goalProgress(goal.rule,goal.records,new Date(),1,goal.starts_on,goal.ends_on):{actual:0,percent:0};return <article className="goal-card" key={goal.id} onClick={()=>setSelected(goal)}>
+<div className="goals-list">{visible.map(goal=>{const unit=goal.progress_currency??goal.recordCurrency??options.units.find(x=>x.key===goal.rule?.unit_key)?.symbol??goal.rule?.custom_unit??'';const progress=goal.rule?goalProgress(goal.rule,goal.progressRecords,new Date(),options.weekStartsOn,goal.starts_on,goal.ends_on,options.timezone):{actual:0,percent:0,hasData:false};return <article className="goal-card" key={goal.id} onClick={()=>setSelected(goal)}>
 {productPresentation.forest&&<TreeThumbnail stage={goal.tree_stage} assetKey={goal.tree_asset_key} species={goal.tree_species}/>}
 <div className="goal-info">
 <span>{options.areas.find(x=>x.key===goal.area_key)?.name??formatDisplayLabel(goal.area_key)} · {formatDisplayLabel(goal.negotiability)}</span>
@@ -314,7 +322,7 @@ export default function GoalsModule({onFirstSetupComplete,initialTrackerId='',in
 <span>
 <b>{Math.round(progress.percent)}%</b> current period</span>
 <span>
-<b>{progress.actual.toLocaleString()} {unit}</b> recorded</span>
+<b>{progress.hasData?`${progress.actual.toLocaleString(undefined,{maximumFractionDigits:2})} ${unit}`:'No records'}</b> recorded</span>
 <span>
 <b>{formatDisplayLabel(goal.goal_kind)}</b> Goal</span>
 </div>
@@ -330,5 +338,5 @@ export default function GoalsModule({onFirstSetupComplete,initialTrackerId='',in
 <h2>No {formatDisplayLabel(filter,{dormant:productPresentation.forest?'Dormant Woods':'Dormant Goals'})} Goals</h2>
 <p>{filter==='primary'?'Choose “Show on Home” when planting or editing a Goal.':'Nothing is stored here yet.'}</p>
 </div>}</div>
-</>}{creating&&<Editor options={options} initialTrackerId={initialTrackerId} first={!goals.length} close={()=>{setCreating(false);onInitialTrackerHandled?.()}} saved={async()=>{const first=!goals.length;setCreating(false);onInitialTrackerHandled?.();if(first&&onFirstSetupComplete)await onFirstSetupComplete();else await load()}}/>}{selected&&<Detail goal={selected} options={options} close={()=>setSelected(null)} changed={load} openLog={openLog}/>}</div>;
+</>}{creating&&<Editor options={options} initialTrackerId={initialTrackerId} first={!goals.length} close={()=>{setCreating(false);onInitialTrackerHandled?.()}} saved={async()=>{const first=!goals.length;setCreating(false);onInitialTrackerHandled?.();if(first&&onFirstSetupComplete)await onFirstSetupComplete();else await load()}}/>}{selected&&<Detail goal={selected} options={options} close={()=>setSelected(null)} changed={load} openLog={openLog} openSource={openSource}/>}</div>;
 }

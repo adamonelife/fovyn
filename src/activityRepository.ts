@@ -1,6 +1,7 @@
 import {supabase} from './supabase';
 import {goalOwner} from './goalsRepository';
 import type {Tracker} from './trackerRepository';
+import {notifyActivityChange} from './activityInvalidation';
 
 const fail=(label:string,error:{message:string}|null)=>{if(error)throw new Error(`${label}: ${error.message}`)};
 export type ActivityEntry={id:string;tracker_id:string|null;performed_on:string;occurred_at:string|null;activity:string;duration_min:number;watch_calories:number|null;distance_km:number|null;average_hr:number|null;notes:string|null;is_social:boolean;corrected_at:string|null;goalIds:string[]};
@@ -25,13 +26,15 @@ export async function loadActivities():Promise<ActivityData>{
   return{trackers:(trackers.data??[]).map(x=>({...x,schedule:null,recordCount:0,recentCount:0,lastRecordedAt:null})) as Tracker[],entries:(entries.data??[]).map(x=>({...x,goalIds:(links.data??[]).filter(l=>l.cardio_entry_id===x.id).map(l=>l.goal_id)})) as ActivityEntry[],goals:(goals.data??[]) as {id:string;title:string}[]};
 }
 
-export async function saveActivity(input:ActivityInput,id?:string){
+export async function saveActivity(input:ActivityInput,id?:string,clientId?:string){
   validateActivity(input);const user=await goalOwner(),occurred=new Date(input.occurredAt).toISOString(),payload={owner_id:user.id,tracker_id:input.trackerId,performed_on:occurred.slice(0,10),occurred_at:occurred,activity:input.activity.trim(),duration_min:input.durationMin,watch_calories:input.watchCalories,distance_km:input.distanceKm,average_hr:input.averageHr,notes:input.notes.trim()||null,is_social:input.isSocial,updated_at:new Date().toISOString(),...(id?{corrected_at:new Date().toISOString()}:{})};
   let entryId=id;
-  if(id){const updated=await supabase.from('cardio_entries').update(payload).eq('id',id).eq('owner_id',user.id).is('deleted_at',null).select('id').single();fail('Correct activity',updated.error)}else{const created=await supabase.from('cardio_entries').insert(payload).select('id').single();fail('Log activity',created.error);entryId=created.data?.id}
+  if(id){const updated=await supabase.from('cardio_entries').update(payload).eq('id',id).eq('owner_id',user.id).is('deleted_at',null).select('id').single();fail('Correct activity',updated.error)}else{const created=await (clientId?supabase.from('cardio_entries').upsert({...payload,id:clientId},{onConflict:'id',ignoreDuplicates:true}):supabase.from('cardio_entries').insert(payload)).select('id').maybeSingle();fail('Log activity',created.error);entryId=created.data?.id;if(clientId&&!entryId){const existing=await supabase.from('cardio_entries').select('id,tracker_id').eq('owner_id',user.id).eq('id',clientId).is('deleted_at',null).maybeSingle();fail('Confirm activity',existing.error);if(!existing.data||existing.data.tracker_id!==input.trackerId)throw new Error('This activity is no longer available.');notifyActivityChange('cardio_entries');return}}
   if(!entryId)throw new Error('Activity was not saved.');
-  fail('Replace Activity Goal links',(await supabase.from('cardio_entry_goals').delete().eq('cardio_entry_id',entryId).eq('owner_id',user.id)).error);
-  if(input.goalIds.length)fail('Link Activity Goals',(await supabase.from('cardio_entry_goals').insert(input.goalIds.map(goal_id=>({cardio_entry_id:entryId,goal_id,owner_id:user.id})))).error);
+  try{
+    fail('Replace Activity Goal links',(await supabase.from('cardio_entry_goals').delete().eq('cardio_entry_id',entryId).eq('owner_id',user.id)).error);
+    if(input.goalIds.length)fail('Link Activity Goals',(await supabase.from('cardio_entry_goals').insert(input.goalIds.map(goal_id=>({cardio_entry_id:entryId,goal_id,owner_id:user.id})))).error);
+  }finally{notifyActivityChange('cardio_entries')}
 }
 
-export async function removeActivity(id:string){const user=await goalOwner();const result=await supabase.from('cardio_entries').update({deleted_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',id).eq('owner_id',user.id).is('deleted_at',null).select('id').single();fail('Remove activity',result.error)}
+export async function removeActivity(id:string){const user=await goalOwner();const result=await supabase.from('cardio_entries').update({deleted_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',id).eq('owner_id',user.id).is('deleted_at',null).select('id').single();fail('Remove activity',result.error);notifyActivityChange('cardio_entries')}

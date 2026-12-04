@@ -21,6 +21,7 @@ import { FunctionalIcon } from "./functionalIcons";
 import TodayPlanning from "./TodayPlanning";
 import ForestHero from "./ForestHero";
 import { activePresentation as productPresentation } from "./adam/presentation";
+import {subscribeActivityChanges} from './activityInvalidation';
 const climateLabel = (value: string) => value[0].toUpperCase() + value.slice(1);
 function Onboarding({
   choose,
@@ -257,6 +258,7 @@ export default function HomeModule({
   useEffect(() => {
     load();
   }, []);
+  useEffect(()=>subscribeActivityChanges(()=>{void load()}),[]);
   useEffect(
     () =>
       data
@@ -494,6 +496,7 @@ export default function HomeModule({
             ? `${activeGoals.length} active Goal${activeGoals.length === 1 ? "" : "s"} continue beyond today.`
             : "No active Goals"}
         </h2>
+        {activeGoals.filter(goal=>goal.presentation_priority==='primary'&&goal.periodProgress).slice(0,3).map(goal=><p key={goal.id}><strong>{goal.title}:</strong> {goal.periodProgress!.hasData?`${goal.periodProgress!.actual.toLocaleString(undefined,{maximumFractionDigits:2})} ${goal.periodProgress!.unit} · ${Math.round(goal.periodProgress!.percent)}%`:'No records this period'}</p>)}
         <button onClick={() => navigate("Goals")}>
           {activeGoals.length ? "View Goals" : "Plant a Goal"} <ChevronRight />
         </button>

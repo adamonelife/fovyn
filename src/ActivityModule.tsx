@@ -244,12 +244,12 @@ export default function ActivityModule({
     [editing, setEditing] = useState<ActivityEntry | null | undefined>(),
     [loading, setLoading] = useState(true),
     [error, setError] = useState("");
-  const load = async () => {
+  const load = async (openInitial=false) => {
     setLoading(true);
     try {
       const next = await loadActivities();
       setData(next);
-      if (initialEntryId)
+      if (openInitial && initialEntryId)
         setEditing(next.entries.find((entry) => entry.id === initialEntryId));
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load activities");
@@ -258,8 +258,8 @@ export default function ActivityModule({
     }
   };
   useEffect(() => {
-    load();
-  }, []);
+    void load(true);
+  }, [initialEntryId]);
   if (loading)
     return <div className="page-wrap tracker-loading">Loading Activities…</div>;
   const term = query.trim().toLowerCase(),
