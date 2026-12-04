@@ -2,6 +2,8 @@
 // @ts-nocheck
 import { supabase } from "./supabase";
 import {notifyActivityChange} from './activityInvalidation';
+import {historicalWorkoutMetadata,historicalWorkoutInstant,validateHistoricalSets,type HistoricalWorkoutTime} from './historicalWorkout';
+import {fovynDateRange} from './fovynDate';
 import {
   buildWorkout,
   latestForExercise,
@@ -68,7 +70,7 @@ function trainingBatches(rows){return Array.from({length:Math.ceil(rows.length/1
  * history remain independent and retain every workout and set. */
 export function latestWorkoutRows(sessions,sessionExercises,idToKey):(LoggedExercise&{rowId:string})[]{
  const dates=new Map(sessions.map(x=>[x.id,x])),grouped=new Map();
- for(const row of sessionExercises){const session=dates.get(row.session_id),exerciseId=idToKey.get(row.exercise_id);if(!session||!exerciseId)continue;const log={rowId:row.id,sessionId:String(session.legacy_session_id??session.id??''),date:session.performed_on??'',exerciseId,sets:[]};const list=grouped.get(exerciseId)??[];list.push(log);grouped.set(exerciseId,list);}
+ for(const row of sessionExercises){const session=dates.get(row.session_id),exerciseId=idToKey.get(row.exercise_id);if(!session||!exerciseId)continue;const log={rowId:row.id,sessionId:String(session.legacy_session_id??session.id??''),date:session.performed_on??'',historicalInstant:historicalWorkoutInstant(session.performed_on,session.source_payload),exerciseId,sets:[]};const list=grouped.get(exerciseId)??[];list.push(log);grouped.set(exerciseId,list);}
  return [...grouped].map(([key,rows])=>latestForExercise(rows,key)).filter(Boolean);
 }
 export async function loadWorkout(
@@ -92,7 +94,7 @@ export async function loadWorkout(
       .eq("active", true),
     pagedTrainingRows('Sessions',(from,to)=>supabase!
       .from("training_sessions")
-      .select("id,legacy_session_id,performed_on")
+      .select("id,legacy_session_id,performed_on,source_payload")
       .eq("owner_id", owner).order('id').range(from,to)),
     supabase!.from('training_movement_families').select('id,name').eq('owner_id',owner),
     gymId?supabase!.from('training_gym_exercises').select('exercise_id,is_available,is_preferred').eq('owner_id',owner).eq('gym_id',gymId):Promise.resolve({data:[],error:null}),
@@ -180,6 +182,8 @@ export async function loadWorkout(
 
 export type WorkoutSave = {
   date: string;
+  historicalTime?:HistoricalWorkoutTime;
+  historicalScope?:{ownerId:string;isTest:boolean};
   type: string;
   variant: string;
   duration?: number;
@@ -207,8 +211,22 @@ export type WorkoutSave = {
   }>;
 };
 export function missingWorkoutExerciseKeys(payload:WorkoutSave,available:string[]){const known=new Set(available);return[...new Set(payload.items.map(item=>item.exerciseId).filter(key=>!known.has(key)))]}
+export async function reviewHistoricalWorkoutDuplicates(ownerId:string,isTest:boolean,date:string,when:HistoricalWorkoutTime){
+  historicalWorkoutMetadata(date,when);
+  if(await requireOwner()!==ownerId||((typeof sessionStorage!=='undefined'&&sessionStorage.getItem('fovyn-data-context')==='test')!==isTest))throw new Error('Your account or data mode changed. Reopen Training.');
+  const range=fovynDateRange(date,when.timeZone);
+  const [training,health]=await Promise.all([
+    supabase!.from('training_sessions').select('id,workout_type,variant,duration_min,source_payload').eq('owner_id',ownerId).eq('is_test',isTest).eq('performed_on',date).order('id'),
+    supabase!.from('health_exercise_sessions').select('id,exercise_type,exercise_label,title,started_at,duration_minutes,possible_training_overlap').eq('owner_id',ownerId).eq('is_test',isTest).is('deleted_at',null).lt('started_at',range.end.toISOString()).gt('ended_at',range.start.toISOString()).order('started_at')
+  ]);
+  fail('Review saved Training workouts',training.error);fail('Review Health Connect workouts',health.error);
+  return [...(training.data??[]).map(row=>({id:row.id,label:`${[row.workout_type,row.variant].filter(Boolean).join(' ')||'Workout'} · Training`,time:historicalWorkoutInstant(date,row.source_payload),duration:row.duration_min})),...(health.data??[]).filter(row=>row.possible_training_overlap||row.exercise_type===70||/strength|weightlift|gym|resistance/i.test(`${row.exercise_label} ${row.title??''}`)).map(row=>({id:row.id,label:`${row.title||row.exercise_label||'Exercise'} · Health Connect`,time:row.started_at,duration:row.duration_minutes}))];
+}
 export async function saveWorkout(payload: WorkoutSave) {
+  const historical=payload.historicalTime?historicalWorkoutMetadata(payload.date,payload.historicalTime):undefined;
+  if(historical)validateHistoricalSets(payload.items);
   const owner = await requireOwner();
+  if(historical&&(!payload.historicalScope||payload.historicalScope.ownerId!==owner||payload.historicalScope.isTest!==(typeof sessionStorage!=='undefined'&&sessionStorage.getItem('fovyn-data-context')==='test')))throw new Error('Your account or data mode changed. Reopen Training.');
   const ids = await supabase!
     .from("training_exercises")
     .select("id,exercise_key")
@@ -220,11 +238,13 @@ export async function saveWorkout(payload: WorkoutSave) {
   fail("Exercise lookup", ids.error);
   const missing=missingWorkoutExerciseKeys(payload,(ids.data??[]).map(x=>x.exercise_key));
   if(missing.length)throw new Error(`Workout not saved: ${missing.length} exercise${missing.length===1?' is':'s are'} no longer available.`);
+  if(historical&&(await requireOwner()!==owner||payload.historicalScope.isTest!==(typeof sessionStorage!=='undefined'&&sessionStorage.getItem('fovyn-data-context')==='test')))throw new Error('Your account or data mode changed. Reopen Training.');
   const byKey = new Map((ids.data ?? []).map((x) => [x.exercise_key, x.id]));
   const session = await supabase!
     .from("training_sessions")
     .insert({
       owner_id: owner,
+      ...(historical?{is_test:payload.historicalScope.isTest}:{}),
       performed_on: payload.date,
       workout_type: payload.type,
       variant: payload.variant,
@@ -239,7 +259,7 @@ export async function saveWorkout(payload: WorkoutSave) {
       gym_id:payload.gymId??null,
       recovery_enrolment_id:payload.recoveryEnrolmentId??null,
       recovery_stage_id:payload.recoveryStageId??null,
-      source_payload: { source: "unified_forbair_v1" },
+      source_payload: { source: "unified_forbair_v1", ...(historical??{}) },
     })
     .select("id")
     .single();
@@ -273,7 +293,8 @@ export async function saveWorkout(payload: WorkoutSave) {
       const sets = item.sets.map((s, n) => ({
         session_exercise_id: row.data.id,
         set_number: n + 1,
-        load_kg: Number.isFinite(Number(s.kg)) ? Number(s.kg) : null,
+        ...(historical?{completed:true}:{}),
+        load_kg: historical&&s.kg.trim()===''?null:Number.isFinite(Number(s.kg)) ? Number(s.kg) : null,
         load_label: s.kg.toUpperCase() === "BW" ? "BW" : null,
         target_value: s.value,
       }));
@@ -298,7 +319,7 @@ export function isRecordedRecoverySide(side:{load?:number;reps?:number;durationS
 
 export type TrainingSessionType='normal'|'light'|'rehab';
 export type TrainingSessionExercise={id:string;exerciseId:string;name:string;slot:string;position:number;rpe:number|null;notes:string|null;sets:Array<{set_number:number;load_kg:number|null;load_label:string|null;target_value:number|null}>};
-export type TrainingSessionDetail={id:string;performed_on:string;workout_type:string;variant:string;session_type:TrainingSessionType;bodyweight_kg:number|null;duration_min:number|null;watch_calories:number|null;energy:number|null;sleep_hours:number|null;notes:string|null;corrected:boolean;quickCaptureCompletion?:boolean;exercises:TrainingSessionExercise[]};
+export type TrainingSessionDetail={id:string;performed_on:string;historicalTime?:string;historicalTimezone?:string;workout_type:string;variant:string;session_type:TrainingSessionType;bodyweight_kg:number|null;duration_min:number|null;watch_calories:number|null;energy:number|null;sleep_hours:number|null;notes:string|null;corrected:boolean;quickCaptureCompletion?:boolean;exercises:TrainingSessionExercise[]};
 export type TrainingSessionCorrection=Pick<TrainingSessionDetail,'performed_on'|'workout_type'|'variant'|'session_type'|'bodyweight_kg'|'duration_min'|'watch_calories'|'energy'|'sleep_hours'|'notes'>;
 export function validateTrainingSessionCorrection(input:TrainingSessionCorrection){
   if(!input.performed_on)throw new Error('Choose the workout date.');
@@ -317,7 +338,16 @@ export async function loadTrainingSession(id:string):Promise<TrainingSessionDeta
   const exercises=await supabase!.from('training_session_exercises').select('id,exercise_id,position,slot_name,exercise_name_snapshot,rpe,notes').eq('session_id',id).order('position');fail('Session exercises',exercises.error);
   const sets=exercises.data?.length?await supabase!.from('training_sets').select('session_exercise_id,set_number,load_kg,load_label,target_value').in('session_exercise_id',exercises.data.map(row=>row.id)).order('set_number'):{data:[],error:null};fail('Session sets',sets.error);
   const row=session.data,source=row.source_payload as Record<string,unknown>|null;
-  return{id:row.id,performed_on:row.performed_on,workout_type:row.workout_type,variant:row.variant,session_type:row.session_type as TrainingSessionType,bodyweight_kg:row.bodyweight_kg==null?null:Number(row.bodyweight_kg),duration_min:row.duration_min==null?null:Number(row.duration_min),watch_calories:row.watch_calories==null?null:Number(row.watch_calories),energy:row.energy==null?null:Number(row.energy),sleep_hours:row.sleep_hours==null?null:Number(row.sleep_hours),notes:row.notes,corrected:Boolean(source?.corrected_at),quickCaptureCompletion:source?.source==='quick_capture_v25'&&row.session_type==='rehab'&&!exercises.data?.length,exercises:(exercises.data??[]).map(item=>({id:item.id,exerciseId:item.exercise_id,name:item.exercise_name_snapshot,slot:item.slot_name,position:item.position,rpe:item.rpe==null?null:Number(item.rpe),notes:item.notes,sets:(sets.data??[]).filter(set=>set.session_exercise_id===item.id).map(set=>({set_number:set.set_number,load_kg:set.load_kg==null?null:Number(set.load_kg),load_label:set.load_label,target_value:set.target_value==null?null:Number(set.target_value)}))}))};
+  return{id:row.id,performed_on:row.performed_on,historicalTime:historicalWorkoutInstant(row.performed_on,source)?source?.historical_time:undefined,historicalTimezone:typeof source?.historical_timezone==='string'?source.historical_timezone:undefined,workout_type:row.workout_type,variant:row.variant,session_type:row.session_type as TrainingSessionType,bodyweight_kg:row.bodyweight_kg==null?null:Number(row.bodyweight_kg),duration_min:row.duration_min==null?null:Number(row.duration_min),watch_calories:row.watch_calories==null?null:Number(row.watch_calories),energy:row.energy==null?null:Number(row.energy),sleep_hours:row.sleep_hours==null?null:Number(row.sleep_hours),notes:row.notes,corrected:Boolean(source?.corrected_at),quickCaptureCompletion:source?.source==='quick_capture_v25'&&row.session_type==='rehab'&&!exercises.data?.length,exercises:(exercises.data??[]).map(item=>({id:item.id,exerciseId:item.exercise_id,name:item.exercise_name_snapshot,slot:item.slot_name,position:item.position,rpe:item.rpe==null?null:Number(item.rpe),notes:item.notes,sets:(sets.data??[]).filter(set=>set.session_exercise_id===item.id).map(set=>({set_number:set.set_number,load_kg:set.load_kg==null?null:Number(set.load_kg),load_label:set.load_label,target_value:set.target_value==null?null:Number(set.target_value)}))}))};
+}
+export async function correctHistoricalWorkoutTime(id:string,date:string,time:string,newDate=date){
+  const owner=await requireOwner(),isTest=typeof sessionStorage!=='undefined'&&sessionStorage.getItem('fovyn-data-context')==='test';
+  const [row,profile]=await Promise.all([supabase!.from('training_sessions').select('source_payload,performed_on').eq('owner_id',owner).eq('is_test',isTest).eq('id',id).single(),supabase!.from('profiles').select('timezone').eq('id',owner).maybeSingle()]);fail('Confirm workout',row.error);fail('Load workout timezone',profile.error);
+  if(row.data.performed_on!==date||typeof sessionStorage!=='undefined'&&(sessionStorage.getItem('fovyn-data-context')==='test')!==isTest)throw new Error('Workout or data mode changed. Reopen the record.');
+  const meta=historicalWorkoutMetadata(newDate,{time,timeZone:row.data.source_payload?.historical_timezone??profile.data?.timezone??'Asia/Makassar'});
+  let update=supabase!.from('training_sessions').update({performed_on:newDate,source_payload:{...row.data.source_payload,...meta,corrected_at:new Date().toISOString()}}).eq('id',id).eq('owner_id',owner).eq('is_test',isTest).eq('performed_on',date);
+  update=row.data.source_payload==null?update.is('source_payload',null):update.eq('source_payload',JSON.stringify(row.data.source_payload));
+  const result=await update.select('id').maybeSingle();fail('Correct workout time',result.error);if(!result.data)throw new Error('Workout changed; reopen the record.');notifyActivityChange('training_sessions');
 }
 export async function correctTrainingSession(id:string,input:TrainingSessionCorrection,exercises:TrainingSessionExercise[]){
   validateTrainingSessionCorrection(input);

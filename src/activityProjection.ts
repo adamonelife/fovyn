@@ -1,6 +1,7 @@
 import {fovynDateInstant,fovynDateKey} from './fovynDate';
 import {categoryForWeek,type GoalVersion} from './weeklyDomain';
 import {categoryKeyForName,normaliseActivityName as normalized} from './activityCategory';
+import {historicalWorkoutInstant} from './historicalWorkout';
 export {categoryKeyForName} from './activityCategory';
 
 /** A read-side fact only: no copied/independently editable activity is saved. */
@@ -86,7 +87,7 @@ export function projectActivities(rows:ActivityProjectionRows,window:ActivityWin
   for(const row of active('training_sessions')){
     const rehab=row.session_type==='rehab',duration=number(row.duration_min),measurements:ActivityFact['measurements']=rehab?{rehabCount:1,activityCount:1}:{trainingCount:1,activityCount:1};
     if(duration!=null){measurements[rehab?'rehabDurationMinutes':'trainingDurationMinutes']=duration;measurements.durationMinutes=duration;}
-    fact('training_sessions',row,{module:rehab?'recovery':'training',title:text(row.workout_type)||(rehab?'Rehab session':'Workout'),detail:duration==null?'Saved session':`${duration} min · saved session`,categoryKey:rehab?'mobility':'gym',quantity:1,unit:'sessions',measurements,corrected:Boolean((row.source_payload as ProjectionRow|null)?.corrected_at)},undefined,row.performed_on);
+    fact('training_sessions',row,{module:rehab?'recovery':'training',title:text(row.workout_type)||(rehab?'Rehab session':'Workout'),detail:duration==null?'Saved session':`${duration} min · saved session`,categoryKey:rehab?'mobility':'gym',quantity:1,unit:'sessions',measurements,corrected:Boolean((row.source_payload as ProjectionRow|null)?.corrected_at)},historicalWorkoutInstant(text(row.performed_on),row.source_payload),row.performed_on);
   }
   for(const row of active('weekly_activity_entries')){
     const key=text(row.category_key),amount=number(row.amount);if(amount==null||amount<=0)continue;

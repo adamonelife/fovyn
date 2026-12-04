@@ -3,11 +3,11 @@ export type RuleType='PROGRESS'|'HARD_CAP'|'EQUIPMENT_CAP'|'QUALITY'|'TIME_CAP'|
 export type SetPerformance={kg:string;value:number|null};
 export type Exercise={profileId?:string;exerciseId:string;exerciseName:string;group:string;equipment:string;defaultSets:number;minReps:number|null;maxReps:number|null;incrementKg:number;progressionType:string;active:boolean;trackingType:TrackingType;minimumWeight?:number|null;maximumWeight?:number|null;availableWeights?:number[];weightConvention?:string|null;resistanceType?:string|null;unilateral?:boolean;movementFamilyId?:string|null;familyName?:string;variationLabel?:string;aliases?:string[];gymAvailable?:boolean;gymPreferred?:boolean;templateSlotId?:string;originalExerciseId?:string};
 export type ExerciseRule={ruleId:string;exerciseId:string;ruleType:RuleType;condition:string;action:string;active:boolean};
-export type LoggedExercise={sessionId:string;date:string;exerciseId:string;sets:SetPerformance[]};
+export type LoggedExercise={sessionId:string;date:string;exerciseId:string;sets:SetPerformance[];historicalInstant?:string};
 export type TemplateSlot={workoutType:string;variant:string;order:number;slotName:string;group:string;defaultExerciseId:string;required:boolean};
 export type BuiltExercise={order:number;slotName:string;group:string;exercise:Exercise;rule:ExerciseRule|null;last:LoggedExercise|null;target:SetPerformance[]};
 
-export function latestForExercise(logs:LoggedExercise[],exerciseId:string){return logs.filter(x=>x.exerciseId===exerciseId).sort((a,b)=>b.date.localeCompare(a.date)||Number(b.sessionId)-Number(a.sessionId))[0]??null}
+export function latestForExercise(logs:LoggedExercise[],exerciseId:string){return logs.filter(x=>x.exerciseId===exerciseId).sort((a,b)=>b.date.localeCompare(a.date)||(a.historicalInstant&&b.historicalInstant?b.historicalInstant.localeCompare(a.historicalInstant):0)||Number(b.sessionId)-Number(a.sessionId))[0]??null}
 const bodyweight=(e:Exercise)=>['bodyweight','assisted_bodyweight'].includes(e.resistanceType??'')||e.equipment==='Bodyweight'||e.equipment==='Pull-up Bar';
 const activeSets=(last:LoggedExercise|null,e:Exercise)=>{const kg=bodyweight(e)?'0':'';const filled=last?.sets.filter(s=>s.kg||s.value!==null)??[];return filled.length?filled.map(s=>({...s,kg:s.kg||kg})):Array.from({length:e.defaultSets},()=>({kg,value:null}))};
 const weakest=(values:number[],max:number)=>{const next=[...values];let i=0;for(let n=1;n<next.length;n++)if(next[n]<next[i])i=n;if(next[i]<max)next[i]++;return next};

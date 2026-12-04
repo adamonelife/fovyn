@@ -5,6 +5,7 @@ import { fovynDateKey, fovynDateInstant, shiftDateKey } from "./fovynDate";
 import {activityWindow,projectActivities,flagPotentialDuplicateActivities,sourceIdentity,type ActivityFact} from './activityProjection';
 import {loadActivityProjection} from './activityProjectionRepository';
 import {notifyActivityChange} from './activityInvalidation';
+import {historicalWorkoutInstant} from './historicalWorkout';
 
 const fail = (label: string, error: { message: string } | null) => {
   if (error) throw new Error(`${label}: ${error.message}`);
@@ -461,9 +462,9 @@ export async function loadHistory(days = 30,options:{includeGrowth?:boolean}={})
       kind: "training",
       title: `${session.workout_type} ${session.variant}`,
       detail: `${mode}${session.notes || `${session.duration_min == null ? "Workout" : `${session.duration_min} min`}`}`,
-      occurredAt: fovynDateInstant(session.performed_on,timezone,12).toISOString(),
+      occurredAt: historicalWorkoutInstant(session.performed_on,source)??fovynDateInstant(session.performed_on,timezone,12).toISOString(),
       dateKey:session.performed_on,
-      timeKnown:false,
+      timeKnown:Boolean(historicalWorkoutInstant(session.performed_on,source)),
       corrected: Boolean(source?.corrected_at),
       goalNames: [],
     };

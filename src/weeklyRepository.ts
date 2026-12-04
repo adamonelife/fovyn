@@ -24,7 +24,7 @@ export async function loadWeeklyTimezone(owner:string){const r=await supabase.fr
 export async function loadWeek(owner:string,week:string,timeZone='Asia/Makassar'){const end=shiftDate(week,7),window=activityWindow(week,end,timeZone);const [goals,logs,training,supplements]=await Promise.all([
  supabase.from('weekly_goal_versions').select('effective_week,categories').eq('owner_id',owner).lte('effective_week',week).order('effective_week',{ascending:false}).limit(1),
  collectActivityPages((from,to)=>supabase.from('weekly_activity_entries').select('id,category_key,amount,occurred_at,book_id,medium').eq('owner_id',owner).is('deleted_at',null).gte('occurred_at',window.startAt).lt('occurred_at',window.endAt).order('occurred_at',{ascending:false}).order('id').range(from,to)),
- collectActivityPages((from,to)=>supabase.from('training_sessions').select('id,performed_on,session_type,duration_min,workout_type').eq('owner_id',owner).gte('performed_on',week).lt('performed_on',end).order('performed_on').order('id').range(from,to)),
+ collectActivityPages((from,to)=>supabase.from('training_sessions').select('id,performed_on,session_type,duration_min,workout_type,source_payload').eq('owner_id',owner).gte('performed_on',week).lt('performed_on',end).order('performed_on').order('id').range(from,to)),
  loadActivityProjection(owner,window,['tracking_records','hobby_entries','cardio_entries','nutrition_entries'])
  ]);check(goals.error);const versions=(goals.data??[]) as GoalVersion[],existing=weeklySupplementEntries(supplements,categoriesForWeek(versions,week));
  const linkedFacts=flagPotentialDuplicateActivities([...projectActivities({weekly_activity_entries:logs,training_sessions:training,weekly_goal_versions:goals.data??[]},window),...supplements]);

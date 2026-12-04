@@ -26,7 +26,7 @@ Release gates: merge isolated work into Development; run tests/build; review add
 | V2.4 | UI/UX, navigation and performance overhaul | Web production READY; physical Samsung acceptance outstanding |
 | V2.5 | Universal Quick Capture | Web production READY, data preservation verified; physical Samsung acceptance outstanding |
 | V2.6 | Calendar, planning and connected weekly scheduling | Core web production READY; Google OAuth configuration/consent and physical Samsung acceptance outstanding |
-| V2.6.1 | Stabilisation | Development frozen at V2.6; weekend 5–6 December normal-use acceptance; corrections only after feedback (critical incident exception) |
+| V2.6.1 | Stabilisation | Weekend 5–6 December normal-use acceptance; Adam explicitly authorised targeted historical workout entry; all unrelated feature work remains frozen |
 
 ### V2.2 — release evidence and remaining device gate
 
@@ -108,6 +108,8 @@ Severity: **Critical** = data loss, wrong calculations, security, or unusable co
 **Acceptance gates, not defects:** Samsung cold/warm launch and session persistence, navigation/back/IME, ordinary workout/PBs and food barcode with physical camera, Reading/Quick Capture/timer suspension, Planning/recurrence and linked Weekly/Goals/Log, actual-device latency; Health Connect repeat sync, background scheduling, permission/network/session recovery, unchanged source attribution and overrides. Google OAuth live consent/refresh/revoke remains a configuration dependency. Unknown Health Connect coverage/legacy aggregate zero fallback is a documented limitation, not a newly reproduced calculation regression; do not change calculations during freeze. Voice capture, reliable background reminders, paid AI and additional commercial food provider access are deferred, not bugs.
 
 **Intake:** screenshot + what Adam tried + what happened; device/time only if easily available. Assign stable ID, affected module, reproducible steps, expected/actual, severity, status and verification. Review after weekend in one correction programme; confirm defects before fixing; keep feature suggestions separate. Critical incidents alone may interrupt freeze if safe and necessary. Re-test each confirmed fix in disposable fixtures and affected real workflow; compare real-data fingerprints, deploy only reviewed correction, record actual Samsung acceptance separately. Do not automatically reset accounts/storage, delete test history, alter Health Connect writer state or roll back database migrations.
+
+**Explicitly authorised narrow exception S-002 — Training historical workout entry (4 December):** Existing manual editor already supports past dates, gym, variations, sets and direct finish; no live timer starts automatically. Missing explicit time and pre-save duplicate review. Added `Log past workout` in existing Training landing, optional actual local time and type/variant, blank actual sets and no rest timer, conservative same-day Training/strength import review, direct completed save and date/time-only correction preserving children. Existing live logger unchanged, no migration or APK. Chronological PB/Weekly/Log/bound Goal facts use saved date and supplied time; no guessed time or Health Connect write. [Verification and Android instructions](v261-historical-workouts.md). Status: tested, deployment verification pending. V2.7 remains frozen.
 
 ### Subsequent milestones (agreed; not started)
 

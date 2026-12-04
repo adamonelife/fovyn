@@ -21,7 +21,7 @@ vi.mock('./supabase',()=>({supabase:{
    upsert:(value:Row|Row[],options?:{ignoreDuplicates?:boolean})=>{op='upsert';payload=value;ignoreDuplicates=!!options?.ignoreDuplicates;return chain},
    update:(value:Row)=>{op='update';payload=value;return chain},
    delete:()=>{op='delete';return chain},
-   eq:(k:string,v:unknown)=>add('eq',k,v,(a,b)=>a===b),neq:(k:string,v:unknown)=>add('neq',k,v,(a,b)=>a!==b),
+   eq:(k:string,v:unknown)=>add('eq',k,v,(a,b)=>a===b||(k==='source_payload'&&JSON.stringify(a)===b)),neq:(k:string,v:unknown)=>add('neq',k,v,(a,b)=>a!==b),
    is:(k:string,v:unknown)=>add('is',k,v,(a,b)=>(a??null)===(b??null)),in:(k:string,v:unknown[])=>add('in',k,v,(a,b)=>b.includes(a)),
    gte:(k:string,v:unknown)=>add('gte',k,v,(a,b)=>compare(a,b)>=0),gt:(k:string,v:unknown)=>add('gt',k,v,(a,b)=>compare(a,b)>0),
    lt:(k:string,v:unknown)=>add('lt',k,v,(a,b)=>compare(a,b)<0),lte:(k:string,v:unknown)=>add('lte',k,v,(a,b)=>compare(a,b)<=0),
@@ -66,6 +66,7 @@ import {deriveGoalRecords,type GoalRow,type RuleRow} from './goalsRepository';
 import {loadHobbies} from './hobbiesRepository';
 import {loadActivities} from './activityRepository';
 import {loadQuickCaptureRecents,matchQuickCaptureRecent,recentAmountForOption} from './quickCaptureRecents';
+import {saveWorkout,reviewHistoricalWorkoutDuplicates,correctHistoricalWorkoutTime,type WorkoutSave} from './trainingRepository';
 
 const owner='owner-a',other='owner-b',zone='Asia/Makassar',day='2026-12-04',week='2026-11-30',occurredAt='2026-12-04T03:00:00.000Z';
 const fixture=(id:string,extra:Row={},account=owner,isTest=false)=>({owner_id:account,is_test:isTest,id,...extra});
@@ -212,5 +213,32 @@ describe('V2.5 Quick Capture cross-module contracts (synthetic backend, no perso
   expect(result.source).toBe('cardio_entries');expect((await loadActivities()).entries.map(x=>x.id)).toContain(result.id);
   expect(JSON.stringify([db.rows.health_exercise_sessions,db.rows.health_daily_summaries])).toBe(baseline);
   const facts=await weekFacts();expect(facts.find(f=>f.sourceId==='walking-hc')).toMatchObject({possibleDuplicate:true,corrected:true,externalSourceId:'import-walking'});expect(sum(facts,'measuredSteps')).toBe(1000);expect(sum(facts,'cyclingEquivalentSteps')).toBe(5000);
+ });
+ it('saves a synthetic four-week-old workout as one canonical actual record, preserving date, time, gym, variation and historical progress',async()=>{
+  const date='2026-11-09';db.rows.training_exercises=[fixture('exercise-profile',{exercise_key:'fixture-press'})];
+  const payload:WorkoutSave={date,type:'Manual',variant:'Custom',gymId:'fixture-gym',duration:50,historicalTime:{time:'06:30',timeZone:zone},historicalScope:{ownerId:owner,isTest:false},items:[{exerciseId:'fixture-press',exerciseName:'Fixture Incline Press',slotName:'Chest',sets:[{kg:'40',value:10},{kg:'50',value:8},{kg:'',value:6}]}]};
+  expect(await reviewHistoricalWorkoutDuplicates(owner,false,date,payload.historicalTime!)).toEqual([]);
+  const id=await saveWorkout(payload);
+  expect(activeRows('training_sessions')).toEqual([expect.objectContaining({id,performed_on:date,gym_id:'fixture-gym',duration_min:50,source_payload:{source:'unified_forbair_v1',historical_time:'06:30',historical_timezone:zone}})]);
+  expect(activeRows('training_session_exercises')).toEqual([expect.objectContaining({session_id:id,exercise_id:'exercise-profile'})]);
+  expect(activeRows('training_sets').map(row=>[row.load_kg,row.target_value])).toEqual([[40,10],[50,8],[null,6]]);
+  const historical=await loadActivityProjection(owner,activityWindow(date,'2026-11-16',zone));expect(historical.find(f=>f.sourceId===id)).toMatchObject({dateKey:date,occurredAt:'2026-11-08T22:30:00.000Z',timeKnown:true,measurements:{trainingCount:1,trainingDurationMinutes:50}});
+  const historicWeek=await loadWeek(owner,date,zone),gym=weeklyDefaults.find(c=>c.key==='gym')!;expect(weeklyTotal(gym,historicWeek.entries,historicWeek.training,historicWeek.existing,zone)).toBe(1);
+  const rule:GoalRule={id:'fixture-training-rule',measurement_type:'count',unit_key:'sessions',custom_unit:null,target_operator:'minimum',target_min:4,target_max:null,period:'week',aggregation:'sum',effective_from:'2026-11-01',effective_to:null};expect(goalProgress(rule,goalSourceProgressRecords({progress_metric:'trainingCount',progress_category_key:null,progress_currency:null},rule,historical),new Date('2026-11-12T01:00:00Z'),1,'2026-11-01',null,zone).actual).toBe(1);
+  expect(sum(await weekFacts(),'trainingCount')).toBe(0);
+  const log=(await loadHistory(30,{includeGrowth:false})).items.find(item=>item.id===id);expect(log).toMatchObject({dateKey:date,occurredAt:'2026-11-08T22:30:00.000Z',timeKnown:true});
+  const beforeSets=JSON.stringify(db.rows.training_sets),beforeHealth=JSON.stringify(db.rows.health_exercise_sessions);await correctHistoricalWorkoutTime(id,date,'07:15');expect(activeRows('training_sessions')[0].source_payload).toMatchObject({historical_time:'07:15',historical_timezone:zone,source:'unified_forbair_v1'});expect(JSON.stringify(db.rows.training_sets)).toBe(beforeSets);expect(JSON.stringify(db.rows.health_exercise_sessions)).toBe(beforeHealth);
+  await expect(correctHistoricalWorkoutTime(id,'2026-11-10','07:30')).rejects.toThrow(/changed/);
+  expect((await loadHistory(30,{includeGrowth:false})).items.find(item=>item.id===id)).toMatchObject({dateKey:date,occurredAt:'2026-11-08T23:15:00.000Z'});
+  await correctHistoricalWorkoutTime(id,date,'07:15','2026-11-16');expect(JSON.stringify(db.rows.training_sets)).toBe(beforeSets);expect(sum(await loadActivityProjection(owner,activityWindow(date,'2026-11-16',zone)),'trainingCount')).toBe(0);expect(sum(await loadActivityProjection(owner,activityWindow('2026-11-16','2026-11-23',zone)),'trainingCount')).toBe(1);
+ });
+ it('reviews existing workouts and strength imports read-only, excluding foreign/test/deleted records',async()=>{
+  const date='2026-11-19';db.rows.training_sessions=[fixture('actual',{performed_on:date,workout_type:'Push',variant:'A'}),fixture('foreign',{performed_on:date},other),fixture('test',{performed_on:date},owner,true)];
+  db.rows.health_exercise_sessions=[fixture('hc',{exercise_type:70,started_at:'2026-11-18T22:00:00.000Z',ended_at:'2026-11-18T23:00:00.000Z',distance_source:'manual'}),fixture('walk',{exercise_label:'Walking',started_at:'2026-11-18T22:00:00.000Z',ended_at:'2026-11-18T23:00:00.000Z'}),fixture('deleted',{exercise_type:70,started_at:'2026-11-18T22:00:00.000Z',ended_at:'2026-11-18T23:00:00.000Z',deleted_at:occurredAt})];
+  const before=JSON.stringify(db.rows);const matches=await reviewHistoricalWorkoutDuplicates(owner,false,date,{time:'06:30',timeZone:zone});expect(matches.map(m=>m.id)).toEqual(['actual','hc']);expect(JSON.stringify(db.rows)).toBe(before);
+  await expect(reviewHistoricalWorkoutDuplicates(other,false,date,{time:'06:30',timeZone:zone})).rejects.toThrow(/account/);
+ });
+ it('rejects unrecorded historical sets before a database write',async()=>{
+  await expect(saveWorkout({date:'2026-11-19',type:'Manual',variant:'Custom',historicalTime:{time:'',timeZone:zone},historicalScope:{ownerId:owner,isTest:false},items:[{exerciseId:'fixture',exerciseName:'Fixture',slotName:'Chest',sets:[{kg:'',value:null}]}]})).rejects.toThrow(/actual sets/);expect(activeRows('training_sessions')).toHaveLength(0);
  });
 });

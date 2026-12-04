@@ -21,13 +21,15 @@ import {completePlanForActual,readPendingWorkoutPlanLink,keepPendingWorkoutPlanL
 import {PlanCompletionFeedback} from './PlanCompletionFeedback';
 import {quickCaptureDefaultOptions,quickCaptureRouteIdentity} from './quickCaptureRouting';
 import {getDataContext} from './testMode';
-import {fovynDateKey} from './fovynDate';
+import {fovynDateKey,shiftDateKey} from './fovynDate';
+import {blankHistoricalSets,historicalWorkoutMetadata,validateHistoricalSets} from './historicalWorkout';
 import {loadWeeklyTimezone} from './weeklyRepository';
 import {prepareRecoveryWorkout,recoveryPrescriptionSetCount,type RecoveryProgrammeData} from './recoveryProgrammeRepository';
 import {
   listTemplates,
   loadWorkout,
   saveWorkout,
+  reviewHistoricalWorkoutDuplicates,
   saveTemplate,
   type WorkoutTemplate,
   type WorkoutSave,
@@ -144,6 +146,7 @@ function Start(p: {
       templateName?:string;
       gymId?:string;
       gymName?:string;
+      historical?:boolean;
     }>(),
     [libraryOpen,setLibraryOpen]=useState(false),
     [pbOpen,setPbOpen]=useState(false),
@@ -194,6 +197,7 @@ function Start(p: {
     {queueError&&<p role="alert" className="goal-error">{queueError}</p>}
     {pending>0&&<p className="v24-training-notice" role="status">{pending} preserved workout draft{pending===1?'':'s'} on this device. Not confirmed uploaded; replay is paused.</p>}
     <button className="manual-workout" type="button" onClick={()=>setChoice({type:'Manual',variant:'Custom',manual:true,gymId,gymName:gyms.find(g=>g.id===gymId)?.name})}><Plus size={22}/><span><b>Start workout</b><small>Manual workout</small></span><ChevronRight/></button>
+    {!p.plannedOccurrence&&<button className="manual-workout" type="button" onClick={()=>setChoice({type:'Manual',variant:'Custom',manual:true,historical:true,gymId,gymName:gyms.find(g=>g.id===gymId)?.name})}><CalendarDays size={22}/><span><b>Log past workout</b><small>Enter a completed session</small></span><ChevronRight/></button>}
     <section><h2>Saved programmes</h2>
       {templatesLoading&&<p role="status" className="v24-training-notice">Loading programmes…</p>}
       {templateError&&<p role="alert" className="goal-error">{templateError} <button type="button" onClick={()=>void loadTemplates()}>Retry</button></p>}
@@ -265,6 +269,7 @@ function Editor({
   templateName,
   gymId,
   gymName,
+  historical=false,
   close,
   onSaved,
   ownerId,isTest,plannedOccurrence,
@@ -276,6 +281,7 @@ function Editor({
   templateName?:string;
   gymId?:string;
   gymName?:string;
+  historical?:boolean;
   close: () => void;
   onSaved: (t: string, v: string) => void;
   ownerId:string;isTest:boolean;plannedOccurrence?:PlannedOccurrence;
@@ -296,7 +302,8 @@ function Editor({
     [error, setError] = useState(""),
     [add, setAdd] = useState(manual),
     [replace, setReplace] = useState<number | null>(null),
-    [date, setDate] = useState(plannedOccurrence?.date??new Date().toISOString().slice(0, 10)),
+    [date, setDate] = useState(plannedOccurrence?.date??(historical?shiftDateKey(fovynDateKey('Asia/Makassar'),-1):new Date().toISOString().slice(0, 10))),
+    [workoutTime,setWorkoutTime]=useState(''),[workoutZone,setWorkoutZone]=useState<string>(),[historicalType,setHistoricalType]=useState(type),[historicalVariant,setHistoricalVariant]=useState(variant),[duplicateReview,setDuplicateReview]=useState<{key:string;matches:Awaited<ReturnType<typeof reviewHistoricalWorkoutDuplicates>>}>(),
     [duration, setDuration] = useState(""),
     [bodyweight, setBodyweight] = useState(""),
     [energy, setEnergy] = useState(""),
@@ -318,7 +325,7 @@ function Editor({
       offline: boolean;
     }>(),[templateDraft,setTemplateDraft]=useState(''),[templateSaved,setTemplateSaved]=useState(false),[backNotice,setBackNotice]=useState(false);
   const savingLock=useRef(false),dateTouched=useRef(Boolean(plannedOccurrence)),[saving,setSaving]=useState(false),[completionActual,setCompletionActual]=useState<CompletedActivity>(),[completionRef,setCompletionRef]=useState<PlanReference>(),[completion,setCompletion]=useState<PlanCompletion>(),[planBusy,setPlanBusy]=useState(false),[separatePlan,setSeparatePlan]=useState(false);
-  useEffect(()=>{if(plannedOccurrence)return;let active=true;loadWeeklyTimezone(ownerId).then(zone=>{if(active&&!dateTouched.current)setDate(fovynDateKey(zone))}).catch(()=>{});return()=>{active=false}},[ownerId,plannedOccurrence?.key]);
+  useEffect(()=>{if(plannedOccurrence)return;let active=true;loadWeeklyTimezone(ownerId).then(zone=>{if(active){setWorkoutZone(zone);if(!dateTouched.current)setDate(historical?shiftDateKey(fovynDateKey(zone),-1):fovynDateKey(zone))}}).catch(()=>{if(active&&historical)setError('Could not load your workout timezone. Reopen Training before saving.');});return()=>{active=false}},[ownerId,plannedOccurrence?.key,historical]);
   const linkWorkout=async(actual:CompletedActivity,reference?:PlanReference)=>{
     setCompletionActual(actual);setCompletionRef(reference);setPlanBusy(true);setCompletion(undefined);
     keepPendingWorkoutPlanLink(ownerId,isTest,{actual,reference});const result=await completePlanForActual(ownerId,isTest,actual,reference);setCompletion(result);setPlanBusy(false);if(result.kind==='none'||result.kind==='linked')clearPendingWorkoutPlanLink(ownerId,isTest,actual.id);
@@ -344,9 +351,9 @@ function Editor({
       const settings = JSON.parse(
         localStorage.getItem("training-settings") || "{}",
       );
-      if (settings.defaultEnergy != null)
+      if (!historical&&settings.defaultEnergy != null)
         setEnergy(String(settings.defaultEnergy));
-      if (settings.defaultSleep != null)
+      if (!historical&&settings.defaultSleep != null)
         setSleep(String(settings.defaultSleep));
     } catch {
       // Invalid legacy preferences should not prevent a workout opening.
@@ -372,8 +379,8 @@ function Editor({
         setLogs(d.logs);
         setItems(d.items.map(x => ({
           ...x,
-          sets: x.target.map(s => ({ ...s })),
-          sideSets: x.exercise.unilateral ? { left: x.target.map(s => ({ ...s })), right: x.target.map(s => ({ ...s })) } : undefined,
+          sets: historical?blankHistoricalSets(x.target):x.target.map(s => ({ ...s })),
+          sideSets: x.exercise.unilateral ? { left: historical?blankHistoricalSets(x.target):x.target.map(s => ({ ...s })), right: historical?blankHistoricalSets(x.target):x.target.map(s => ({ ...s })) } : undefined,
           rpe: '', notes: '',
         })));
         if (offline) setError('Offline copy loaded for this account. Automatic workout replay remains paused; drafts stay on this device.');
@@ -387,7 +394,7 @@ function Editor({
     const id = setInterval(() => setRest((x) => Math.max(0, x - 1)), 1000);
     return () => clearInterval(id);
   }, [rest]);
-  const liveBests=useMemo(()=>strengthHistory?liveWorkoutBests(items,strengthHistory,{date,gymId,gymName}):new Map<string,StrengthPBEvent>(),[items,strengthHistory,date,gymId,gymName]);
+  const liveBests=useMemo(()=>!historical&&strengthHistory?liveWorkoutBests(items,strengthHistory,{date,gymId,gymName}):new Map<string,StrengthPBEvent>(),[items,strengthHistory,date,gymId,gymName,historical]);
   const update = (i: number, n: number, k: "kg" | "value", v: string) =>
     setItems(
       items.map((x, a) =>
@@ -420,8 +427,8 @@ function Editor({
       rule,
       last,
       target,
-      sets: target,
-      sideSets:e.unilateral?{left:target.map(s=>({...s})),right:target.map(s=>({...s}))}:undefined,
+      sets: historical?blankHistoricalSets(target):target,
+      sideSets:e.unilateral?{left:historical?blankHistoricalSets(target):target.map(s=>({...s})),right:historical?blankHistoricalSets(target):target.map(s=>({...s}))}:undefined,
       rpe: "",
       notes: "",
     };
@@ -456,8 +463,10 @@ function Editor({
   };
   const payload = (): WorkoutSave => ({
     date,
-    type,
-    variant,
+    historicalTime:historical&&workoutZone?{time:workoutTime,timeZone:workoutZone}:undefined,
+    historicalScope:historical?{ownerId,isTest}:undefined,
+    type:historical?historicalType.trim()||type:type,
+    variant:historical?historicalVariant.trim()||variant:variant,
     duration: Number(duration) || undefined,
     bodyweight: Number(bodyweight) || undefined,
     calories: Number(calories) || undefined,
@@ -482,7 +491,7 @@ function Editor({
       sides:x.sideSets?(['left','right'] as const).flatMap(side=>x.sideSets![side].map((set,index)=>({side,setNumber:index+1,load:set.kg===''?undefined:Number(set.kg),reps:x.exercise.trackingType==='Reps'?(set.value??undefined):undefined,durationSeconds:x.exercise.trackingType==='Seconds'?(set.value??undefined):x.exercise.trackingType==='Minutes'&&set.value!=null?set.value*60:undefined,rpe:Number(x.rpe)||undefined}))):undefined,
     })),
   });
-  async function finish() {
+  async function finish(confirmDuplicate=false) {
     if(savingLock.current)return;
     if(plannedOccurrence&&!separatePlan&&(plannedOccurrence.date!==date||plannedOccurrence.activity.category_key!==(sessionType==='rehab'?'mobility':'gym'))){setError('This workout date/type differs from the selected plan. Choose Save separately first if that is intended.');return}
     savingLock.current=true;setSaving(true);setError('');
@@ -502,6 +511,15 @@ function Editor({
         0,
       );
     try {
+      if(historical){
+        if(!workoutZone)throw new Error('Workout timezone is unavailable. Reopen Training.');
+        const draft=payload(),when=draft.historicalTime!;
+        historicalWorkoutMetadata(date,when);validateHistoricalSets(draft.items);
+        if(!navigator.onLine)throw new Error('Connect to the internet to check for duplicate historical workouts before saving.');
+        const key=JSON.stringify(draft);
+        if(!confirmDuplicate||duplicateReview?.key!==key){const matches=await reviewHistoricalWorkoutDuplicates(ownerId,isTest,date,when);if(matches.length){setDuplicateReview({key,matches});return;}}
+        setDuplicateReview(undefined);
+      }
       if (!navigator.onLine) throw new TypeError();
       const sessionId=await saveWorkout(payload());
       setSummary({ sets, volume, pbs:[], offline: false });
@@ -509,7 +527,7 @@ function Editor({
       // Only persisted sets are confirmed records. Analytics failure never retries a save.
       loadStrengthSets().then(history=>setSummary(current=>current?{...current,pbs:savedWorkoutBestNames(history,sessionId)}:current)).catch(()=>{});
     } catch (e) {
-      if (!navigator.onLine || e instanceof TypeError) {
+      if (!historical&&(!navigator.onLine || e instanceof TypeError)) {
         try {
           await queueWorkout(payload());
           setSummary({ sets, volume, pbs:[], offline: true });
@@ -530,7 +548,7 @@ function Editor({
           {summary.offline && <p role="status">This account’s draft is stored locally. Automatic replay is paused; it has not been confirmed saved to the database.</p>}
           {!summary.offline&&<PlanCompletionFeedback busy={planBusy} completion={completion} choose={reference=>{if(completionActual&&!planBusy)void linkWorkout(completionActual,reference)}} retry={()=>{if(completionActual&&!planBusy)void linkWorkout(completionActual,completionRef)}}/>}
           <h1>
-            {templateName??`${type} ${variant}`} complete
+            {templateName??`${historical?historicalType.trim()||type:type} ${historical?historicalVariant.trim()||variant:variant}`} complete
           </h1>
           <div>
             <span>
@@ -550,7 +568,7 @@ function Editor({
             onClick={() => {
               if(completionActual)clearPendingWorkoutPlanLink(ownerId,isTest,completionActual.id);
               onSaved(
-                templateName??`${type} ${variant}`,
+                templateName??`${historical?historicalType.trim()||type:type} ${historical?historicalVariant.trim()||variant:variant}`,
                 `${duration || "—"} min · ${items.length} exercises`,
               );
               close();
@@ -565,7 +583,7 @@ function Editor({
     <div className="workout-full">
       <header>
         <div>
-          <p className="eyebrow">{manual ? "MANUAL" : "RECOMMENDED"} WORKOUT{gymName?` · ${gymName.toUpperCase()}`:''}</p>
+          <p className="eyebrow">{historical?'PAST':manual ? "MANUAL" : "RECOMMENDED"} WORKOUT{gymName?` · ${gymName.toUpperCase()}`:''}</p>
           <h1>
             {templateName??`${type} ${variant}`}
           </h1>
@@ -586,12 +604,14 @@ function Editor({
             <input
               value={v as string}
               type={l === "Date" ? "date" : "number"}
+              max={l==='Date'&&historical&&workoutZone?fovynDateKey(workoutZone):undefined}
               inputMode={l === "Date" ? undefined : "decimal"}
               step={l === "Date" ? undefined : "any"}
               onChange={(e) => {if(l==='Date')dateTouched.current=true;(s as Function)(e.target.value)}}
             />
           </label>
         ))}
+        {historical&&<><label>Workout time (optional)<input type="time" value={workoutTime} onChange={event=>setWorkoutTime(event.target.value)}/></label><label>Workout type<input value={historicalType} onChange={event=>setHistoricalType(event.target.value)}/></label><label>Variant<input value={historicalVariant} onChange={event=>setHistoricalVariant(event.target.value)}/></label></>}
       </section>
       {backNotice&&<div className="v24-back-notice" role="status">Your workout is still open. Continue logging or use Close workout when you’re finished.<button type="button" onClick={()=>setBackNotice(false)}>Dismiss</button></div>}
       {type==='Recovery'&&recovery&&<section className="recovery-workout-controls"><label>Recovery programme<input value={recovery.programme.name} readOnly/></label><label>Stage<select value={recoveryStageId} onChange={event=>setRecoveryStageId(event.target.value)}>{recovery.stages.filter(stage=>stage.implemented).map(stage=><option value={stage.id} key={stage.id}>{stage.stage_number}. {stage.name}</option>)}</select></label><button type="button" className="soft-button" onClick={addRecoveryStage}>Add stage exercises</button></section>}
@@ -617,10 +637,10 @@ function Editor({
                     : ""}
                 </small>
               </div>
-              <b className="recommendation">{recommendationLabel(x)}</b>
+              {!historical&&<b className="recommendation">{recommendationLabel(x)}</b>}
               <TrainingExerciseActions first={i===0} last={i===items.length-1} onMove={direction=>move(i,direction)} onReplace={()=>setReplace(i)} onRemove={()=>setItems(items.filter((_,n)=>n!==i))}/>
             </header>
-            {x.last&&<TrainingPreviousPerformance last={x.last}/>}
+            {!historical&&x.last&&<TrainingPreviousPerformance last={x.last}/>}
             <div className="set-labels" aria-hidden="true">
               <span>Set</span>
               <span>Load</span>
@@ -641,7 +661,7 @@ function Editor({
                 − Set
               </button>
               <button
-                disabled={x.sets.length >= 4}
+                disabled={x.sets.length >= (historical?20:4)}
                 onClick={() =>
                   setItems(
                     items.map((a, n) =>
@@ -650,7 +670,7 @@ function Editor({
                             ...a,
                             sets: [
                               ...a.sets,
-                              { kg: a.sets.at(-1)?.kg || "", value: null },
+                              { kg: historical?'':a.sets.at(-1)?.kg || "", value: null },
                             ],
                             sideSets:a.sideSets?{left:[...a.sideSets.left,{kg:a.sideSets.left.at(-1)?.kg||'',value:null}],right:[...a.sideSets.right,{kg:a.sideSets.right.at(-1)?.kg||'',value:null}]}:undefined,
                           }
@@ -661,7 +681,7 @@ function Editor({
               >
                 + Set
               </button>
-              <TrainingRestControl seconds={restSeconds} setSeconds={setRestSeconds} start={()=>setRest(Math.max(1,Number(restSeconds)||90))}/>
+              {!historical&&<TrainingRestControl seconds={restSeconds} setSeconds={setRestSeconds} start={()=>setRest(Math.max(1,Number(restSeconds)||90))}/>}
             </div>
             <details>
               <summary>RPE & notes</summary>
@@ -727,10 +747,11 @@ function Editor({
       <button
         className="finish-workout"
         disabled={!items.length||saving}
-        onClick={finish}
+        onClick={()=>void finish()}
       >
-        <Check /> {saving?'Saving…':'Finish & save'}
+        <Check /> {saving?'Saving…':historical?'Save completed workout':'Finish & save'}
       </button>
+      {duplicateReview&&<DialogLayer title="Review possible duplicates" close={()=>setDuplicateReview(undefined)} busy={saving}><section className="training-history-sheet"><h2>Possible existing workouts</h2><p>Review these saved sessions before adding another. Nothing will be merged or deleted.</p>{duplicateReview.matches.map(row=><p key={row.id}>{row.label}{row.time&&workoutZone?` · ${new Date(row.time).toLocaleTimeString('en-GB',{timeZone:workoutZone,hour:'2-digit',minute:'2-digit'})}`:''}{row.duration!=null?` · ${row.duration} min`:''}</p>)}<div className="training-history-actions"><button type="button" disabled={saving} onClick={()=>setDuplicateReview(undefined)}>Go back</button><button className="save-record" disabled={saving} onClick={()=>void finish(true)}>Save separately</button></div></section></DialogLayer>}
       {(add || replace !== null) && (
         <DialogLayer title="Exercise library" className="library-modal" close={()=>{setAdd(false);setReplace(null)}}>
           <section>
