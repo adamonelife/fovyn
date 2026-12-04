@@ -22,7 +22,7 @@ Release gates: merge isolated work into Development; run tests/build; review add
 | V2.0 | Reference food, book and exercise catalogues; unified nutrition diary; extended nutrition migration | Deployed |
 | V2.1 | Personal Bests, e1RM and variation-specific strength progression | Deployed |
 | V2.2 | Unified Android candidate, native Health Connect and barcode scanner, secure shared auth, machine-variation classification | V2.2.3 signed read-only Samsung candidate published after lease diagnostic; physical acceptance remains outstanding |
-| V2.3 | Single-source-of-truth integration | Authorised 4 December 2026; architecture audit and specialist workstreams active |
+| V2.3 | Single-source-of-truth integration | Web deployed 4 December 2026; authenticated personal-device acceptance pending |
 | V2.4 | UI/UX, navigation and performance overhaul | Agreed following milestone; not started |
 
 ### V2.2 — release evidence and remaining device gate
@@ -66,6 +66,8 @@ Unify cross-module data contracts and derived summaries so each real activity or
 Entry gate: V2.2.4 manual sync confirmed working by Adam; background/device verification remains separately outstanding. V2.3 is explicitly authorised. No Android ingestion, writer activation, calorie calculations or manual override changes within this milestone. Workstreams use Development and synthetic fixtures first, with shared production schema changes restricted to reviewed additive migrations.
 
 Permanent principle: **The more capable Fovyn becomes, the less effort it should require from the user.** Enter once. Use everywhere. Authoritative module records remain canonical; Weekly, Log and Goals derive progress from those records. Avoid duplicate trackers, infer no unrecorded activity, preserve all history, and keep stable per-user source identity and timezone.
+
+Release evidence (4 December 2026): [integration map](v23-integration-map.md); production commit `ce21f0de9282ac710de8d15bfd5d1e377f8d308c`; Vercel deployment `dpl_4zBC5nCDQiyN1fEfbJ563JiyPrQj` Ready, production alias HTTP 200. Full regression suite: 518 passing, 14 skipped (local authenticated integration environment unavailable); production build passed. Additive `goal_activity_bindings` migration recorded in production; all 18 audited tables retained identical original-column counts and fingerprints. Existing RLS retained, new goal RPC is invoker-scoped and not executable by anonymous users. No native changes, no APK replacement, no new ingestion activation or AI. Explicit automatic goal bindings are opt-in (existing goal definitions and contribution history retained); ambiguous historical overlaps remain reviewable, not silently merged. Browser shell and synthetic database tests are not personal authenticated workflow or real-device acceptance. V2.4 audit should address mobile navigation, legacy source ambiguity, long-history navigation and initial JS bundle size.
 
 ### V2.4 — UI/UX, navigation and performance overhaul (agreed)
 
