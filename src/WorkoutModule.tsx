@@ -1,6 +1,6 @@
 import type { Session } from "@supabase/supabase-js";
 import './recovery-programmes.css';
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Calculator, Check, HeartPulse, MoreHorizontal, Plus, Timer, Trophy, X, BookOpen, Dumbbell, ChevronRight, CalendarDays } from "lucide-react";
 import { loadWorkoutWithCache } from "./workoutReadCache";
 import {ExerciseLibrary,TrainingTemplates,GymManager,PersonalBests,E1RMCalculator,TrainingHistorySheet,RouteBoundary} from './lazyRoutes';
@@ -16,6 +16,13 @@ import {normalizeExerciseReference} from './exerciseReference';
 import {loadGymContext,quickCreateExercise,rankExercise,saveGymTemplatePreference,selectGym,type GymProfile,type MovementFamily} from './gymRepository';
 import { formatDisplayLabel } from './displayLabels';
 import { supabase } from "./supabase";
+import type {PlannedOccurrence} from './plannedActivityDomain';
+import {completePlanForActual,readPendingWorkoutPlanLink,keepPendingWorkoutPlanLink,clearPendingWorkoutPlanLink,type CompletedActivity,type PlanReference,type PlanCompletion} from './planningCompletion';
+import {PlanCompletionFeedback} from './PlanCompletionFeedback';
+import {quickCaptureDefaultOptions,quickCaptureRouteIdentity} from './quickCaptureRouting';
+import {getDataContext} from './testMode';
+import {fovynDateKey} from './fovynDate';
+import {loadWeeklyTimezone} from './weeklyRepository';
 import {prepareRecoveryWorkout,recoveryPrescriptionSetCount,type RecoveryProgrammeData} from './recoveryProgrammeRepository';
 import {
   listTemplates,
@@ -68,11 +75,11 @@ function TrainingRestControl({seconds,setSeconds,start}:{seconds:string;setSecon
 export default function WorkoutModule({
   close,
   onSaved,
-  embedded=false,ownerId,initialTrainingId,onInitialTrainingHandled,openHistory,
+  embedded=false,ownerId,isTest,initialTrainingId,onInitialTrainingHandled,openHistory,plannedOccurrence,
 }: {
   close: () => void;
   onSaved: (t: string, v: string) => void;
-  embedded?:boolean;ownerId?:string;initialTrainingId?:string;onInitialTrainingHandled?:()=>void;openHistory?:()=>void;
+  embedded?:boolean;ownerId?:string;isTest?:boolean;initialTrainingId?:string;onInitialTrainingHandled?:()=>void;openHistory?:()=>void;plannedOccurrence?:PlannedOccurrence;
 }) {
   const [session, setSession] = useState<Session | null>(),
     [email, setEmail] = useState(""),
@@ -121,10 +128,10 @@ export default function WorkoutModule({
         </section>
       </DialogLayer>
     );
-  return <Start key={owner} ownerId={owner} embedded={embedded} close={close} onSaved={onSaved} initialTrainingId={initialTrainingId} onInitialTrainingHandled={onInitialTrainingHandled} openHistory={openHistory}/>;
+  return <Start key={`${owner}:${isTest??getDataContext()==='test'}`} ownerId={owner} isTest={isTest??getDataContext()==='test'} plannedOccurrence={plannedOccurrence} embedded={embedded} close={close} onSaved={onSaved} initialTrainingId={initialTrainingId} onInitialTrainingHandled={onInitialTrainingHandled} openHistory={openHistory}/>;
 }
 function Start(p: {
-  ownerId:string;embedded?:boolean;initialTrainingId?:string;onInitialTrainingHandled?:()=>void;openHistory?:()=>void;
+  ownerId:string;isTest:boolean;plannedOccurrence?:PlannedOccurrence;embedded?:boolean;initialTrainingId?:string;onInitialTrainingHandled?:()=>void;openHistory?:()=>void;
   close: () => void;
   onSaved: (t: string, v: string) => void;
 }) {
@@ -148,6 +155,8 @@ function Start(p: {
     [queueError, setQueueError] = useState(''),
     [templateError,setTemplateError]=useState(''),[templatesLoading,setTemplatesLoading]=useState(true),
     [recent,setRecent]=useState<{id:string;performed_on:string;workout_type:string;variant:string;duration_min:number|null}[]>(),[recentError,setRecentError]=useState(''),[trainingRecord,setTrainingRecord]=useState<string|undefined>(p.initialTrainingId);
+  const [pendingPlanLink,setPendingPlanLink]=useState(()=>readPendingWorkoutPlanLink(p.ownerId,p.isTest)),[pendingLinkBusy,setPendingLinkBusy]=useState(false),[pendingLinkResult,setPendingLinkResult]=useState<PlanCompletion>();
+  const retryPendingLink=async(reference?:PlanReference)=>{if(!pendingPlanLink||pendingLinkBusy)return;setPendingLinkBusy(true);const result=await completePlanForActual(p.ownerId,p.isTest,pendingPlanLink.actual,reference??pendingPlanLink.reference);setPendingLinkResult(result);setPendingLinkBusy(false);if(result.kind==='none'||result.kind==='linked'){clearPendingWorkoutPlanLink(p.ownerId,p.isTest,pendingPlanLink.actual.id);setPendingPlanLink(undefined)}};
   const loadTemplates=()=>{setTemplatesLoading(true);setTemplateError('');return listTemplates().then(setTemplates).catch(error=>setTemplateError(error instanceof Error?error.message:'Could not load workout templates')).finally(()=>setTemplatesLoading(false))};
   useEffect(()=>{if(p.initialTrainingId){setTrainingRecord(p.initialTrainingId);p.onInitialTrainingHandled?.()}},[p.initialTrainingId]);
   useEffect(()=>{
@@ -168,7 +177,7 @@ function Start(p: {
     const back=(event:Event)=>{if(event.defaultPrevented)return;event.preventDefault();if(trainingRecord)setTrainingRecord(undefined);else if(pbOpen)setPbOpen(false);else if(libraryOpen)setLibraryOpen(false);else if(gymManagerOpen)setGymManagerOpen(false);else setTemplatesOpen(false)};
     window.addEventListener(backRequestEvent,back);return()=>window.removeEventListener(backRequestEvent,back);
   },[choice,pbOpen,libraryOpen,gymManagerOpen,templatesOpen,trainingRecord]);
-  const closeEditor=()=>{if(p.embedded){setChoice(undefined);void loadTemplates()}else p.close()};
+  const closeEditor=()=>{if(p.embedded){setChoice(undefined);setPendingPlanLink(readPendingWorkoutPlanLink(p.ownerId,p.isTest));setPendingLinkResult(undefined);void loadTemplates()}else p.close()};
   if (choice) return <Editor {...choice} {...p} close={closeEditor} />;
   if(pbOpen)return <RouteBoundary routeKey="personal-bests" close={()=>setPbOpen(false)}><PersonalBests close={()=>setPbOpen(false)}/></RouteBoundary>;
   if(libraryOpen)return <RouteBoundary routeKey="exercise-library" close={()=>setLibraryOpen(false)}><ExerciseLibrary close={()=>{setLibraryOpen(false);void loadTemplates()}}/></RouteBoundary>;
@@ -176,6 +185,8 @@ function Start(p: {
   if(templatesOpen)return <RouteBoundary routeKey="training-templates" close={()=>setTemplatesOpen(false)}><TrainingTemplates close={()=>{setTemplatesOpen(false);void loadTemplates()}} onStart={template=>{setTemplatesOpen(false);setChoice({type:template.type,variant:template.variant,manual:false,templateId:template.id,templateName:template.name,gymId,gymName:gyms.find(g=>g.id===gymId)?.name})}}/></RouteBoundary>;
   if(p.embedded)return <section className="page-wrap v24-training-landing">
     <header><h1>Training</h1></header>
+    {p.plannedOccurrence&&<p className="v24-training-notice" role="status">Planned {p.plannedOccurrence.activity.label} · {p.plannedOccurrence.date}. Choose a workout to log; your plan is only completed after the workout is saved.</p>}
+    {pendingPlanLink&&<section className="v24-training-notice"><p role="status">A saved workout on {pendingPlanLink.actual.date} has an unconfirmed planning link. Do not record the workout again.</p><button type="button" className="soft-button" disabled={pendingLinkBusy} onClick={()=>void retryPendingLink()}>Check saved workout link</button><PlanCompletionFeedback busy={pendingLinkBusy} completion={pendingLinkResult} choose={reference=>void retryPendingLink(reference)} retry={()=>void retryPendingLink()}/><button type="button" className="soft-button" disabled={pendingLinkBusy} onClick={()=>{clearPendingWorkoutPlanLink(p.ownerId,p.isTest,pendingPlanLink.actual.id);setPendingPlanLink(undefined);setPendingLinkResult(undefined)}}>Keep saved workout unlinked</button></section>}
     <div className="gym-selector"><label>Gym<select value={gymId} onChange={async e=>{
       const previous=gymId,next=e.target.value;setGymId(next);
       try{await selectGym(next)}catch(error){setGymId(previous);setQueueError(error instanceof Error?error.message:'Could not select gym')}
@@ -256,6 +267,7 @@ function Editor({
   gymName,
   close,
   onSaved,
+  ownerId,isTest,plannedOccurrence,
 }: {
   type: string;
   variant: string;
@@ -266,6 +278,7 @@ function Editor({
   gymName?:string;
   close: () => void;
   onSaved: (t: string, v: string) => void;
+  ownerId:string;isTest:boolean;plannedOccurrence?:PlannedOccurrence;
 }) {
   const [items, setItems] = useState<Item[]>([]),
     [library, setLibrary] = useState<Exercise[]>([]),
@@ -283,7 +296,7 @@ function Editor({
     [error, setError] = useState(""),
     [add, setAdd] = useState(manual),
     [replace, setReplace] = useState<number | null>(null),
-    [date, setDate] = useState(new Date().toISOString().slice(0, 10)),
+    [date, setDate] = useState(plannedOccurrence?.date??new Date().toISOString().slice(0, 10)),
     [duration, setDuration] = useState(""),
     [bodyweight, setBodyweight] = useState(""),
     [energy, setEnergy] = useState(""),
@@ -304,6 +317,12 @@ function Editor({
       pbs: string[];
       offline: boolean;
     }>(),[templateDraft,setTemplateDraft]=useState(''),[templateSaved,setTemplateSaved]=useState(false),[backNotice,setBackNotice]=useState(false);
+  const savingLock=useRef(false),dateTouched=useRef(Boolean(plannedOccurrence)),[saving,setSaving]=useState(false),[completionActual,setCompletionActual]=useState<CompletedActivity>(),[completionRef,setCompletionRef]=useState<PlanReference>(),[completion,setCompletion]=useState<PlanCompletion>(),[planBusy,setPlanBusy]=useState(false),[separatePlan,setSeparatePlan]=useState(false);
+  useEffect(()=>{if(plannedOccurrence)return;let active=true;loadWeeklyTimezone(ownerId).then(zone=>{if(active&&!dateTouched.current)setDate(fovynDateKey(zone))}).catch(()=>{});return()=>{active=false}},[ownerId,plannedOccurrence?.key]);
+  const linkWorkout=async(actual:CompletedActivity,reference?:PlanReference)=>{
+    setCompletionActual(actual);setCompletionRef(reference);setPlanBusy(true);setCompletion(undefined);
+    keepPendingWorkoutPlanLink(ownerId,isTest,{actual,reference});const result=await completePlanForActual(ownerId,isTest,actual,reference);setCompletion(result);setPlanBusy(false);if(result.kind==='none'||result.kind==='linked')clearPendingWorkoutPlanLink(ownerId,isTest,actual.id);
+  };
   useEffect(()=>{
     const back=(event:Event)=>{
       if(event.defaultPrevented)return;event.preventDefault();
@@ -464,6 +483,9 @@ function Editor({
     })),
   });
   async function finish() {
+    if(savingLock.current)return;
+    if(plannedOccurrence&&!separatePlan&&(plannedOccurrence.date!==date||plannedOccurrence.activity.category_key!==(sessionType==='rehab'?'mobility':'gym'))){setError('This workout date/type differs from the selected plan. Choose Save separately first if that is intended.');return}
+    savingLock.current=true;setSaving(true);setError('');
     const sets = items.reduce((a, x) => a + x.sets.length, 0),
       bw = Number(bodyweight) || 0,
       volume = items.reduce(
@@ -483,6 +505,7 @@ function Editor({
       if (!navigator.onLine) throw new TypeError();
       const sessionId=await saveWorkout(payload());
       setSummary({ sets, volume, pbs:[], offline: false });
+      if(!separatePlan){const categoryKey=sessionType==='rehab'?'mobility':'gym',option=quickCaptureDefaultOptions.find(o=>o.key===categoryKey);if(option)void linkWorkout({source:'training_sessions',id:sessionId,date,categoryKey,routeIdentity:quickCaptureRouteIdentity(option),amount:1,unit:option.unit},plannedOccurrence?{key:plannedOccurrence.key}:undefined)}
       // Only persisted sets are confirmed records. Analytics failure never retries a save.
       loadStrengthSets().then(history=>setSummary(current=>current?{...current,pbs:savedWorkoutBestNames(history,sessionId)}:current)).catch(()=>{});
     } catch (e) {
@@ -494,7 +517,7 @@ function Editor({
           setError(draftError instanceof Error ? draftError.message : 'Could not preserve this workout on the device.');
         }
       } else setError(e instanceof Error ? e.message : "Unable to save");
-    }
+    }finally{savingLock.current=false;setSaving(false)}
   }
   if (loading) return <div className="workout-full">Loading workout…</div>;
   if (summary)
@@ -505,6 +528,7 @@ function Editor({
             {summary.offline ? "DRAFT PRESERVED ON DEVICE" : "WORKOUT SAVED"}
           </p>
           {summary.offline && <p role="status">This account’s draft is stored locally. Automatic replay is paused; it has not been confirmed saved to the database.</p>}
+          {!summary.offline&&<PlanCompletionFeedback busy={planBusy} completion={completion} choose={reference=>{if(completionActual&&!planBusy)void linkWorkout(completionActual,reference)}} retry={()=>{if(completionActual&&!planBusy)void linkWorkout(completionActual,completionRef)}}/>}
           <h1>
             {templateName??`${type} ${variant}`} complete
           </h1>
@@ -522,7 +546,9 @@ function Editor({
           {error&&<p className="workout-error">{error}</p>}
           <button
             className="finish-workout"
+            disabled={planBusy}
             onClick={() => {
+              if(completionActual)clearPendingWorkoutPlanLink(ownerId,isTest,completionActual.id);
               onSaved(
                 templateName??`${type} ${variant}`,
                 `${duration || "—"} min · ${items.length} exercises`,
@@ -530,7 +556,7 @@ function Editor({
               close();
             }}
           >
-            Done
+            {completion?.kind==='choice'||completion?.kind==='unavailable'?'Keep unlinked & done':'Done'}
           </button>
         </section>
       </div>
@@ -547,6 +573,7 @@ function Editor({
         <div className="workout-header-actions"><button type="button" aria-label="Estimated 1RM calculator" onClick={()=>setCalculatorOpen(true)}><Calculator/><span>1RM</span></button><button type="button" onClick={close} aria-label="Close workout"><X /></button></div>
       </header>
       <section className="workout-session">
+        {plannedOccurrence&&!separatePlan&&<div className="v24-training-notice"><p>Completing planned {plannedOccurrence.activity.label} on {plannedOccurrence.date}.</p><button type="button" className="soft-button" onClick={()=>setSeparatePlan(true)}>Save separately</button></div>}
         <div className="workout-session-type" role="group" aria-label="Session type">{(['normal','light','rehab']as const).map(value=><button type="button" className={sessionType===value?'active':''} onClick={()=>setSessionType(value)} key={value}>{value[0].toUpperCase()+value.slice(1)}</button>)}</div>
         {[
           ["Date", date, setDate],
@@ -561,7 +588,7 @@ function Editor({
               type={l === "Date" ? "date" : "number"}
               inputMode={l === "Date" ? undefined : "decimal"}
               step={l === "Date" ? undefined : "any"}
-              onChange={(e) => (s as Function)(e.target.value)}
+              onChange={(e) => {if(l==='Date')dateTouched.current=true;(s as Function)(e.target.value)}}
             />
           </label>
         ))}
@@ -699,10 +726,10 @@ function Editor({
       </section>
       <button
         className="finish-workout"
-        disabled={!items.length}
+        disabled={!items.length||saving}
         onClick={finish}
       >
-        <Check /> Finish & save
+        <Check /> {saving?'Saving…':'Finish & save'}
       </button>
       {(add || replace !== null) && (
         <DialogLayer title="Exercise library" className="library-modal" close={()=>{setAdd(false);setReplace(null)}}>

@@ -25,6 +25,7 @@ Release gates: merge isolated work into Development; run tests/build; review add
 | V2.3 | Single-source-of-truth integration | Web deployed 4 December 2026; authenticated personal-device acceptance pending |
 | V2.4 | UI/UX, navigation and performance overhaul | Web production READY; physical Samsung acceptance outstanding |
 | V2.5 | Universal Quick Capture | Web production READY, data preservation verified; physical Samsung acceptance outstanding |
+| V2.6 | Calendar, planning and connected weekly scheduling | Implemented; release verification in progress; Google OAuth configuration/consent and physical Samsung acceptance outstanding |
 
 ### V2.2 — release evidence and remaining device gate
 
@@ -82,11 +83,14 @@ Adam's branding feedback accepted; [brand audit and revision](v24-brand-audit.md
 
 Adam authorised V2.5 web implementation and verified production release. Today, Weekly, Reading, General Log and More (desktop rail as well) open the same lazy compact capture sheet. Existing Training and Nutrition route to their specialized workflows. Canonical Reading/general/rehab/cardio/hobby/tracker records retain their original identities and derived Goals/Weekly/Log links; no new independent counters. User-scope and Real/Test separation; source-configuration validation, stable retry identifier, explicit potential health overlap review, confirmation, supported Undo, retrospective dates and timestamp-based recoverable timers. Actual recent/frequent metadata is bounded, optional shortcuts and timer drafts remain device-local and account/context-scoped. Voice research: Android on-device availability and microphone bridge would require a separate native review; no paid AI, no native changes. No new DB migration. See [verification and comparisons](v25-qa.md) and [release report](v25-release-report.md).
 
+### V2.6 — Calendar and planning
+
+Planning now includes daily/weekly schedules, recurring intent with sparse occurrence exceptions, one-occurrence rescheduling, separate actual/scheduled/remaining weekly targets, Today preview and canonical Quick Capture/Training completion links. Existing Goals & tasks and Programme are preserved. Read-only Google Calendar adapter is gated until secure OAuth setup and explicit user consent; availability remains unknown until selected calendar coverage is confirmed. No calendar writes, automatic rescheduling, paid AI, native changes or health writer changes. See [calendar configuration](v26-google-calendar.md), [QA and weekend Samsung checklist](v26-qa.md) and [release report](v26-release-report.md).
+
 ### Subsequent milestones (agreed; not started)
 
 | Milestone | Scope |
 | --- | --- |
-| V2.6 | Calendar and planning |
 | V2.7 | Recovery and health insights |
 | V2.8 | Finance improvements |
 | V2.9 | Long-term goals and personal projects |

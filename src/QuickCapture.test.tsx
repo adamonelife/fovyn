@@ -35,6 +35,11 @@ describe('Quick Capture presentation',()=>{
   expect(html).toContain('One completed mobility session');expect(html).toContain('Save session');
   expect(html).not.toContain('Duration presets');expect(html).not.toContain('Start timer');expect(html).not.toContain('Minutes');
  });
+ it('opens an explicit planned Reading occurrence while keeping actual save gated on configuration',()=>{
+  const option=quickCaptureDefaultOptions.find(o=>o.key==='reading')!;
+  const html=render({initialCategoryKey:'reading',initialAmount:45,initialDate:'2026-12-04',plannedOccurrence:{activity:{id:'plan',owner_id:owner,is_test:true,category_key:'reading',option_key:'reading',route_identity:captureOptionFingerprint(option),label:'Reading',amount:45,unit:'min',starts_on:'2026-12-04',start_time:'08:30',duration_minutes:45,recurrence:'none',weekdays:[],ends_on:null,created_at:'2026-12-04T00:00:00Z',updated_at:'2026-12-04T00:00:00Z'},occurrenceOn:'2026-12-04',date:'2026-12-04',startTime:'08:30',durationMinutes:45,status:'planned',actualSource:null,actualId:null,updatedAt:null,key:'plan:2026-12-04'}});
+  expect(html).toContain('Completing planned Reading');expect(html).toContain('Log a different activity');expect(html).toContain('Save 45 min');expect(html.match(/<button[^>]*form="quick-capture-form"[^>]*>/)?.[0]).toContain('disabled');
+ });
  it('uses historical date choice and yesterday in the configured zone',()=>{
   const yesterday=render({initialCategoryKey:'piano',initialDate:'2026-12-03'});
   expect(yesterday).toContain('Time (yesterday)');expect(yesterday).toContain('value="12:00"');
